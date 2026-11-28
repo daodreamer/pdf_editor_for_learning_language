@@ -1,5 +1,6 @@
 #include "textselection.h"
 #include "readingconfig.h"
+#include "wordbook.h"
 #include <QClipboard>
 #include <QGuiApplication>
 #include <algorithm>
@@ -160,12 +161,18 @@ void TextSelection::expandWord() {
 }
 QString TextSelection::context() const {
     const auto data=pages_.value(anchorPage_);if(!data||anchorIndex_<0||anchorIndex_>=data->characters.size())return text_;
-    const auto boundary=[](char32_t c){return c==U'\r'||c==U'\n';};
-    int first=anchorIndex_,last=anchorIndex_;
-    while(first>0&&anchorIndex_-first<1000&&!boundary(data->characters[first-1].unicode))--first;
-    while(last+1<data->characters.size()&&last-anchorIndex_<1000&&!boundary(data->characters[last+1].unicode))++last;
-    QString result;for(int i=first;i<=last;++i){const auto& c=data->characters[i];if((c.visible||c.unicode==U' ')&&c.unicode&&c.unicode<=0x10ffff)result+=QString::fromUcs4(&c.unicode,1);}
-    return result;
+    // The example sentence around the selection: a window of the page text with its line breaks
+    // and hyphen marks, joined and cut by WordBook::sentenceAround.
+    constexpr int window=1500;
+    const int first=std::max(0,anchorIndex_-window),last=std::min(int(data->characters.size())-1,anchorIndex_+window);
+    QString text;int anchor=0;
+    for(int i=first;i<=last;++i) {
+        if(i==anchorIndex_)anchor=int(text.size());
+        const auto& c=data->characters[i];
+        const bool layout=c.unicode==U'\r'||c.unicode==U'\n'||c.unicode==0x0002||c.unicode==0x00AD;
+        if((c.visible||c.unicode==U' '||layout)&&c.unicode&&c.unicode<=0x10ffff)text+=QString::fromUcs4(&c.unicode,1);
+    }
+    return WordBook::sentenceAround(text,anchor,ReviewConfig::sentenceLimit);
 }
 namespace {
 bool sameLine(const QRectF& a, const QRectF& b) {

@@ -1,6 +1,11 @@
 #include "workspacestate.h"
 #include "aiprompt.h"
 #include "inkstroke.h"
+#include "languagedetect.h"
+#include "reviewscheduler.h"
+#include "wordbook.h"
+#include <QSet>
+#include <QUuid>
 #include <QColor>
 #include <QDateTime>
 #include <QDir>
@@ -10,6 +15,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <algorithm>
+#include <utility>
 #include <cmath>
 #include <QElapsedTimer>
 
@@ -50,7 +56,57 @@ static double inkWidthValue(const QVariant& v) {
     bool ok=false; const double width=std::round(v.toDouble(&ok)*2)/2; // slider step 0.5 pt
     return ok && std::isfinite(width) ? std::clamp(width,AnnotationConfig::minInkWidth,AnnotationConfig::maxInkWidth) : AnnotationConfig::defaultInkWidth;
 }
-WorkspaceState::WorkspaceState(QObject* parent):QObject(parent),textSize_(AnnotationConfig::defaultTextSize),inkWidth_(AnnotationConfig::defaultInkWidth) {
+static int perDayValue(const QVariant& v,int fallback) {
+    bool ok=false; const int n=v.toInt(&ok);
+    return ok ? std::clamp(n,0,ReviewConfig::maxPerDay) : fallback;
+}
+static QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+static QString wordLanguage(const QVariant& v) {
+    const auto code=v.toString().trimmed().toLower();
+    return code.size()>=2 && code.size()<=8 ? code : QString();
+}
+// One stored word, validated. v1 words gain an id, language, form and FSRS state (their due date
+// is kept); invalid entries return an empty map and are dropped.
+static QVariantMap wordValue(const QVariant& value,bool legacy,int index,int count,QSet<QString>& ids) {
+    const auto in=value.toMap();
+    const auto text=in.value("word").toString().trimmed();
+    if(text.isEmpty()) return {};
+    if(!legacy) {
+        // Version 2: keep the stored map (implicitly shared) unless a field needs repair.
+        QVariantMap word=in;
+        QString id=in.value("id").toString();
+        if(id.isEmpty() || id.size()>64 || ids.contains(id)) word.insert("id",id=newId());
+        ids.insert(id);
+        if(wordLanguage(in.value("lang")).isEmpty()) word.insert("lang",QStringLiteral("fr"));
+        const auto card=Review::fromMap(in);
+        if(in.value("state").toInt()!=int(card.state) || in.value("due").toLongLong()!=card.due || !in.contains("stability") || !in.contains("difficulty"))
+            Review::toMap(card,word);
+        return word;
+    }
+    QVariantMap word;
+    QString meaning=in.value("meaning").toString();
+    QString form=in.value("form").toString().trimmed();
+    if(legacy) form=WordBook::takeLegacyForm(meaning);
+    QString id=in.value("id").toString();
+    if(id.isEmpty() || id.size()>64 || ids.contains(id)) id=newId();
+    ids.insert(id);
+    QString lang=wordLanguage(in.value("lang"));
+    if(lang.isEmpty()) {
+        // v1 kept no language; the dictionaries are French (default) and English.
+        const auto evidence=languageEvidence(in.value("context").toString()+u' '+text);
+        lang=evidence.latinScore(4)>evidence.latinScore(0)?QStringLiteral("en"):QStringLiteral("fr");
+    }
+    word.insert("id",id); word.insert("word",text); word.insert("form",form); word.insert("lang",lang);
+    word.insert("meaning",meaning); word.insert("context",in.value("context").toString());
+    word.insert("source",in.value("source").toString()); word.insert("page",std::max(0,in.value("page").toInt()));
+    word.insert("url",in.value("url").toString());
+    // v1 had no creation time; keep the list order (newest first) for "oldest new word first".
+    word.insert("added",legacy?qint64(count-index):std::max<qint64>(0,in.value("added").toLongLong()));
+    Review::toMap(legacy?Review::fromLegacy(in):Review::fromMap(in),word);
+    return word;
+}
+WorkspaceState::WorkspaceState(QObject* parent):QObject(parent),textSize_(AnnotationConfig::defaultTextSize),inkWidth_(AnnotationConfig::defaultInkWidth),
+    newPerDay_(ReviewConfig::defaultNewPerDay),reviewsPerDay_(ReviewConfig::defaultReviewsPerDay) {
     QElapsedTimer initialization;initialization.start();
     auto root=qEnvironmentVariable("LANGLERN_WORKSPACE_DIR");
     if(root.isEmpty()) root=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
@@ -61,8 +117,20 @@ WorkspaceState::WorkspaceState(QObject* parent):QObject(parent),textSize_(Annota
             QJsonParseError failure;
             const auto doc=QJsonDocument::fromJson(file.readAll(),&failure);
             const auto data=doc.toVariant().toMap();
-            if(failure.error==QJsonParseError::NoError && data.value("version").toInt()==1) {
-                books_=data.value("books").toList(); words_=data.value("words").toList();
+            const int version=data.value("version").toInt();
+            if(failure.error==QJsonParseError::NoError && (version==1 || version==2)) {
+                books_=data.value("books").toList();
+                const auto stored=data.value("words").toList();
+                QElapsedTimer wordsTimer;wordsTimer.start();
+                QSet<QString> ids;
+                for(int i=0;i<stored.size() && words_.size()<ReviewConfig::maxWords;++i)
+                    if(auto word=wordValue(stored[i],version==1,i,int(stored.size()),ids); !word.isEmpty()) words_.append(word);
+                backupPending_=version==1 && !stored.isEmpty();
+                if(qEnvironmentVariableIsSet("LANGLERN_STARTUP_DETAIL"))qInfo("library_words_ms=%.3f words=%lld version=%d",wordsTimer.nsecsElapsed()/1e6,qint64(words_.size()),version);
+                newPerDay_=perDayValue(data.value("newPerDay"),ReviewConfig::defaultNewPerDay);
+                reviewsPerDay_=perDayValue(data.value("reviewsPerDay"),ReviewConfig::defaultReviewsPerDay);
+                const auto today=data.value("reviewDay").toMap();
+                reviewDay_=today.value("day").toLongLong(); todayNew_=std::max(0,today.value("new").toInt()); todayReviews_=std::max(0,today.value("reviews").toInt());
                 bookmarks_=data.value("bookmarks").toMap();
                 layout_=qBound(0,data.value("layout").toInt(),2); toolbar_=qBound(0,data.value("toolbar").toInt(),2);
                 paper_=data.value("paper").toBool();
@@ -92,6 +160,9 @@ WorkspaceState::WorkspaceState(QObject* parent):QObject(parent),textSize_(Annota
     writerThread_.setObjectName("Library storage"); writerThread_.start();
     timer_.setSingleShot(true); timer_.setInterval(400);
     connect(&timer_,&QTimer::timeout,this,&WorkspaceState::save);
+    reviewTimer_.setSingleShot(true);
+    connect(&reviewTimer_,&QTimer::timeout,this,[this] { emit reviewChanged(); scheduleReviewTimer(); });
+    scheduleReviewTimer();
     if(qEnvironmentVariableIsSet("LANGLERN_STARTUP_DETAIL"))qInfo("library_construct_ms=%.3f",initialization.nsecsElapsed()/1e6);
 }
 WorkspaceState::~WorkspaceState() {
@@ -103,9 +174,16 @@ void WorkspaceState::save() {
     if(loadBlocked_) return;
     const auto bytes=QJsonDocument::fromVariant(snapshot()).toJson(QJsonDocument::Compact);
     const auto path=path_;
-    QMetaObject::invokeMethod(writer_,[this,path,bytes] {
+    const bool backup=std::exchange(backupPending_,false);
+    QMetaObject::invokeMethod(writer_,[this,path,bytes,backup] {
         QString error;
         if(!QDir().mkpath(QFileInfo(path).absolutePath())) error=tr("无法创建书架数据目录");
+        // First write after migrating a version-1 file: keep the original beside it.
+        const auto copy=path+QStringLiteral(".bak");
+        if(error.isEmpty() && backup && !QFile::exists(copy) && !QFile::copy(path,copy)) {
+            QMetaObject::invokeMethod(this,[this] { backupPending_=true; error_=tr("无法备份旧版生词本数据，本次未保存。"); emit changed(); },Qt::QueuedConnection);
+            return;
+        }
         QSaveFile file(path);
         if(error.isEmpty() && (!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size() || !file.commit()))
             error=tr("书架保存失败：%1").arg(file.errorString());
@@ -113,10 +191,12 @@ void WorkspaceState::save() {
     },Qt::QueuedConnection);
 }
 QVariantMap WorkspaceState::snapshot() const {
-    return {{"version",1},{"books",books_},{"words",words_},{"bookmarks",bookmarks_},{"layout",layout_},{"toolbar",toolbar_},{"paper",paper_},{"nightDim",nightDim_},{"english",english_},{"lookupLanguage",lookupLanguage_},{"frenchVoice",frenchVoice_},{"textSize",textSize_},{"inkWidth",inkWidth_},
+    return {{"version",2},{"books",books_},{"words",words_},{"bookmarks",bookmarks_},{"layout",layout_},{"toolbar",toolbar_},{"paper",paper_},{"nightDim",nightDim_},{"english",english_},{"lookupLanguage",lookupLanguage_},{"frenchVoice",frenchVoice_},{"textSize",textSize_},{"inkWidth",inkWidth_},
         {"textColor",textColor_},{"textBold",textBold_},{"textItalic",textItalic_},{"checkMark",checkMark_},{"ocrBook",ocrBook_},
         {"inputSwitching",inputSwitching_},{"inputChoices",inputChoices_},{"inputNoticesOff",inputNoticesOff_},
-        {"aiTarget",aiTarget_},{"aiPromptLanguage",aiPromptLanguage_},{"lookupTense",lookupTense_}};
+        {"aiTarget",aiTarget_},{"aiPromptLanguage",aiPromptLanguage_},{"lookupTense",lookupTense_},
+        {"newPerDay",newPerDay_},{"reviewsPerDay",reviewsPerDay_},
+        {"reviewDay",QVariantMap{{"day",reviewDay_},{"new",todayNew_},{"reviews",todayReviews_}}}};
 }
 void WorkspaceState::scheduleSave() {
     const auto candidate=snapshot();
@@ -132,6 +212,9 @@ void WorkspaceState::scheduleSave() {
         inputSwitching_=accepted_.value("inputSwitching",true).toBool();inputChoices_=inputChoicesValue(accepted_.value("inputChoices"));
         inputNoticesOff_=inputNoticesValue(accepted_.value("inputNoticesOff"));
         aiTarget_=aiTargetValue(accepted_.value("aiTarget"));aiPromptLanguage_=aiPromptLanguageValue(accepted_.value("aiPromptLanguage"));lookupTense_=lookupTenseValue(accepted_.value("lookupTense"));
+        newPerDay_=perDayValue(accepted_.value("newPerDay"),ReviewConfig::defaultNewPerDay);reviewsPerDay_=perDayValue(accepted_.value("reviewsPerDay"),ReviewConfig::defaultReviewsPerDay);
+        {const auto today=accepted_.value("reviewDay").toMap();reviewDay_=today.value("day").toLongLong();todayNew_=today.value("new").toInt();todayReviews_=today.value("reviews").toInt();}
+        emit reviewChanged();
         error_=tr("书架数据已达到 8 MiB 上限，本次修改未保存。请删除不再需要的生词或笔记。");emit changed();emit preferencesChanged();return;
     }
     accepted_=candidate;if(!loadBlocked_)error_.clear();timer_.start();
@@ -170,27 +253,127 @@ void WorkspaceState::toggleBookmark(int page) {
     std::sort(list.begin(),list.end(),[](const QVariant& a,const QVariant& b){return a.toInt()<b.toInt();});
     bookmarks_[document_]=list;emit changed();scheduleSave();
 }
+QDateTime WorkspaceState::now() const { return clock_?clock_():QDateTime::currentDateTime(); }
+void WorkspaceState::setClockForTesting(std::function<QDateTime()> clock) { clock_=std::move(clock); emit reviewChanged(); scheduleReviewTimer(); }
+int WorkspaceState::todayNew() const { return reviewDay_==Review::dayNumber(now())?todayNew_:0; }
+int WorkspaceState::todayReviews() const { return reviewDay_==Review::dayNumber(now())?todayReviews_:0; }
 int WorkspaceState::dueCount() const {
-    int n=0;const auto now=QDateTime::currentSecsSinceEpoch();
-    for(const auto& value:words_) if(value.toMap().value("due").toLongLong()<=now)++n;
-    return n;
+    const auto q=Review::queue(words_,now(),reviewsPerDay_-todayReviews(),newPerDay_-todayNew());
+    return q.learningDue+q.reviewsShown+q.newShown;
 }
-void WorkspaceState::addWord(QString word,QString meaning,QString context,QString source,int page) {
-    word=word.trimmed().left(200);if(word.isEmpty() || words_.size()>=5000)return;
-    for(const auto& value:words_) if(value.toMap().value("word").toString().compare(word,Qt::CaseInsensitive)==0)return;
-    words_.prepend(QVariantMap{{"word",word},{"meaning",meaning.left(4000)},{"context",context.left(4000)},
-        {"source",source},{"page",page},{"url",document_},{"grade",0},{"due",0},{"interval",0}});
-    emit changed();scheduleSave();
+QVariantMap WorkspaceState::reviewToday() const {
+    const int fresh=todayNew(),reviews=todayReviews();
+    const auto q=Review::queue(words_,now(),reviewsPerDay_-reviews,newPerDay_-fresh);
+    return {{"done",fresh+reviews},{"newDone",fresh},{"reviewsDone",reviews},{"learning",q.learningDue},{"learningLater",q.learningLater},
+        {"reviews",q.reviewsShown},{"reviewsDue",q.reviewsDue},{"newWords",q.newShown},{"newTotal",q.newCards},{"remaining",q.remaining()},
+        {"newLeft",std::max(0,newPerDay_-fresh)},{"reviewsLeft",std::max(0,reviewsPerDay_-reviews)},{"nextLearning",q.nextLearning}};
 }
-void WorkspaceState::editMeaning(int index,QString meaning) { if(index<0||index>=words_.size())return;auto word=words_[index].toMap();word["meaning"]=meaning.left(4000);words_[index]=word;emit changed();scheduleSave(); }
-void WorkspaceState::grade(int index,int grade) {
-    if(index<0||index>=words_.size()||grade<1||grade>3)return;
-    auto word=words_[index].toMap();const int old=word.value("interval").toInt();
-    const int days=grade==1?0:grade==2?1:qMin(365,qMax(3,old*2));
-    word["grade"]=grade;word["interval"]=days;word["due"]=QDateTime::currentSecsSinceEpoch()+(days?days*86400:600);
-    words_[index]=word;emit changed();scheduleSave();
+void WorkspaceState::setNewPerDay(int v) { v=std::clamp(v,0,ReviewConfig::maxPerDay);if(newPerDay_==v)return;newPerDay_=v;emit preferencesChanged();emit reviewChanged();scheduleSave(); }
+void WorkspaceState::setReviewsPerDay(int v) { v=std::clamp(v,0,ReviewConfig::maxPerDay);if(reviewsPerDay_==v)return;reviewsPerDay_=v;emit preferencesChanged();emit reviewChanged();scheduleSave(); }
+void WorkspaceState::scheduleReviewTimer() {
+    // Wakes the review page when a learning card falls due (or enters the learn-ahead window)
+    // and at the start of the next review day; no polling.
+    reviewTimer_.stop();
+    if(words_.isEmpty()) return;
+    const auto current=now();const qint64 secs=current.toSecsSinceEpoch();
+    qint64 wake=Review::dayStart(Review::dayNumber(current)+1,current);
+    const auto q=Review::queue(words_,current,0,0);
+    for(const qint64 at:{q.nextLearning-ReviewConfig::learnAheadSeconds,q.nextLearning}) if(q.nextLearning>0 && at>secs) wake=std::min(wake,at);
+    reviewTimer_.start(int(std::clamp<qint64>(wake-secs,1,86400)*1000));
 }
-void WorkspaceState::removeWord(int index) { if(index<0||index>=words_.size())return;words_.removeAt(index);emit changed();scheduleSave(); }
+void WorkspaceState::wordsChanged() { emit changed(); emit reviewChanged(); scheduleReviewTimer(); scheduleSave(); }
+int WorkspaceState::indexOf(const QString& id) const {
+    if(id.isEmpty()) return -1;
+    for(int i=0;i<words_.size();++i) if(words_[i].toMap().value("id").toString()==id) return i;
+    return -1;
+}
+QString WorkspaceState::findWord(const QString& word,const QString& lang) const {
+    const auto text=word.trimmed();const auto code=lang.isEmpty()?lookupLanguage_:lang;
+    for(const auto& value:words_) {
+        const auto map=value.toMap();
+        if(map.value("lang").toString()==code && map.value("word").toString().compare(text,Qt::CaseInsensitive)==0) return map.value("id").toString();
+    }
+    return {};
+}
+QVariantMap WorkspaceState::word(const QString& id) const { const int i=indexOf(id); return i<0?QVariantMap{}:words_[i].toMap(); }
+int WorkspaceState::addWord(QString word,QString meaning,QString context,QString source,int page,QString form,QString lang) {
+    word=word.trimmed().left(200);if(word.isEmpty())return Invalid;
+    lang=wordLanguage(lang);if(lang.isEmpty())lang=lookupLanguage_;
+    if(!findWord(word,lang).isEmpty())return Duplicate;
+    if(words_.size()>=ReviewConfig::maxWords){error_=tr("生词本已达到 %1 个上限，请删除不再需要的生词后再加入。").arg(ReviewConfig::maxWords);emit changed();return Full;}
+    form=form.trimmed().left(200);if(form.compare(word,Qt::CaseInsensitive)==0)form.clear();
+    QVariantMap entry{{"id",newId()},{"word",word},{"form",form},{"lang",lang},{"meaning",meaning.left(4000)},{"context",context.trimmed().left(4000)},
+        {"source",source.left(1024)},{"page",std::max(0,page)},{"url",document_},{"added",now().toSecsSinceEpoch()}};
+    Review::toMap(Review::Card{},entry);
+    words_.prepend(entry);
+    wordsChanged();
+    return Added;
+}
+void WorkspaceState::updateWordContext(const QString& id,QString context,QString source,int page,QString form) {
+    const int i=indexOf(id);if(i<0)return;
+    auto word=words_[i].toMap();
+    word["context"]=context.trimmed().left(4000);word["source"]=source.left(1024);word["page"]=std::max(0,page);word["url"]=document_;
+    form=form.trimmed().left(200);word["form"]=form.compare(word.value("word").toString(),Qt::CaseInsensitive)==0?QString():form;
+    words_[i]=word;wordsChanged();
+}
+void WorkspaceState::editMeaning(const QString& id,QString meaning) {
+    const int i=indexOf(id);if(i<0)return;
+    auto word=words_[i].toMap();meaning=meaning.left(4000);if(word.value("meaning").toString()==meaning)return;
+    word["meaning"]=meaning;words_[i]=word;emit changed();scheduleSave();
+}
+void WorkspaceState::grade(const QString& id,int rating) {
+    const int i=indexOf(id);if(i<0||rating<Review::Again||rating>Review::Good)return;
+    auto word=words_[i].toMap();
+    const auto current=now();
+    auto card=Review::fromMap(word);
+    const auto before=card.state;
+    card=Review::grade(card,rating,current,Review::seed(id,card.reps));
+    Review::toMap(card,word);words_[i]=word;
+    const qint64 day=Review::dayNumber(current);
+    if(reviewDay_!=day){reviewDay_=day;todayNew_=0;todayReviews_=0;}
+    if(before==Review::State::New)++todayNew_;else if(before==Review::State::Review)++todayReviews_;
+    wordsChanged();
+}
+void WorkspaceState::removeWord(const QString& id) { const int i=indexOf(id);if(i<0)return;words_.removeAt(i);wordsChanged(); }
+QVariantList WorkspaceState::gradePreview(const QString& id) const {
+    const int i=indexOf(id);if(i<0)return {};
+    const auto current=now();const auto card=Review::fromMap(words_[i].toMap());
+    QVariantList result;
+    for(int rating=Review::Again;rating<=Review::Good;++rating) {
+        const auto next=Review::grade(card,rating,current,Review::seed(id,card.reps));
+        result.append(QVariantMap{{"seconds",next.due-current.toSecsSinceEpoch()},{"days",next.interval}});
+    }
+    return result;
+}
+bool WorkspaceState::sourceAvailable(const QString& url) const { const QUrl file(url); return file.isLocalFile() && QFileInfo::exists(file.toLocalFile()); }
+QString WorkspaceState::nextCard() const {
+    const int i=Review::nextCard(words_,now(),reviewsPerDay_-todayReviews(),newPerDay_-todayNew());
+    return i<0?QString():words_[i].toMap().value("id").toString();
+}
+QVariantList WorkspaceState::wordList(int filter) const {
+    if(filter!=1 && filter!=2) return words_;
+    const auto current=now();const qint64 secs=current.toSecsSinceEpoch(),tomorrow=Review::dayStart(Review::dayNumber(current)+1,current);
+    QVariantList result;
+    for(const auto& value:words_) {
+        const auto word=value.toMap();const int state=word.value("state").toInt();const qint64 due=word.value("due").toLongLong();
+        const bool include=filter==2?state==int(Review::State::New)
+            :state==int(Review::State::Review)?due<tomorrow:state!=int(Review::State::New)&&due<=secs;
+        if(include)result.append(value);
+    }
+    return result;
+}
+QString WorkspaceState::contextHtml(const QVariantMap& word,const QString& color) const {
+    const auto c=QColor(color).isValid()?QColor(color).name():QStringLiteral("#1e468c");
+    return WordBook::highlighted(word.value("context").toString(),word.value("form").toString(),word.value("word").toString(),
+        QStringLiteral("<b><font color=\"%1\">").arg(c),QStringLiteral("</font></b>"));
+}
+QString WorkspaceState::exportWords(const QUrl& file,const QString& format) const {
+    if(!file.isLocalFile())return tr("请选择本机文件。");
+    const auto bytes=format==QLatin1String("anki")?WordBook::exportAnki(words_):WordBook::exportCsv(words_);
+    QSaveFile out(file.toLocalFile());
+    if(!out.open(QIODevice::WriteOnly)||out.write(bytes)!=bytes.size()||!out.commit())return tr("导出失败：%1").arg(out.errorString());
+    return {};
+}
 void WorkspaceState::setTextSize(double v) { if(!std::isfinite(v))return;v=textSizeValue(v);if(textSize_==v)return;textSize_=v;emit preferencesChanged();scheduleSave(); }
 void WorkspaceState::setTextColor(QString v) { v=textColorValue(v);if(textColor_==v)return;textColor_=v;emit preferencesChanged();scheduleSave(); }
 void WorkspaceState::setTextBold(bool v) { if(textBold_==v)return;textBold_=v;emit preferencesChanged();scheduleSave(); }

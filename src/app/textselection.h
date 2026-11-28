@@ -14,6 +14,8 @@ class TextSelection : public QObject {
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
     Q_PROPERTY(int version READ version NOTIFY changed)
     Q_PROPERTY(QString context READ context NOTIFY changed)
+    // Zero-based page of the selection start (-1 none): the page a looked-up word is saved with.
+    Q_PROPERTY(int anchorPage READ anchorPage NOTIFY changed)
 public:
     explicit TextSelection(QObject* parent=nullptr) : QObject(parent) {}
     QString text() const { return text_; }

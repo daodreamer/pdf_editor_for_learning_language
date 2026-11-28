@@ -488,7 +488,7 @@ API 依据：[QSaveFile](https://doc.qt.io/qt-6.8/qsavefile.html)、[QTextDocume
 界面规格和阶段依赖见 DESIGN_ALIGNMENT.md。保留原 PDFium 单线程和虚拟阅读核心；没有引入 Web UI 或联网运行服务。
 
 - Main.qml 继续负责窗口和文件对话框；WorkspaceFrame 负责书架/阅读/生词本/导入导航，ReaderPane 负责阅读布局、工具和弹窗；DocumentView 保留页面及输入坐标层。文档切换保留阅读组件对象，防止过期 GUI 引用和重复构造。
-- WorkspaceState 负责至多 100 个书架条目、5000 个词卡及书签和界面偏好。版本 1 的 library-v1.json 位于应用本地数据目录（测试可用 LANGLERN_WORKSPACE_DIR 隔离）。QSaveFile 在 Library storage 线程原子提交；读写均限 8 MiB，超限拒绝本次修改并保留可恢复版本。损坏文件保留，显式报错。练习答案仍走原 sidecar 流程。
+- WorkspaceState 负责至多 100 个书架条目、5000 个词卡及书签和界面偏好。生词本复习（FSRS-6 简化调度、每日上限、例句提取与导出）见 [WORD_REVIEW.md](WORD_REVIEW.md)；2026-11-28 起文件为版本 2，读取版本 1 时迁移并在首次写入前备份为 `.bak`。library-v1.json 位于应用本地数据目录（测试可用 LANGLERN_WORKSPACE_DIR 隔离）。QSaveFile 在 Library storage 线程原子提交；读写均限 8 MiB，超限拒绝本次修改并保留可恢复版本。损坏文件保留，显式报错。练习答案仍走原 sidecar 流程。
 - OfflineServices 的学习服务线程只处理已持有独立引用的 QImage、系统 OCR、只读 SQLite 查词和本地音频。OCR 词框以显示页面的归一化坐标返回，按单词点击，不伪造逐字符坐标；未写回原 PDF，也未声明 OCR 等于原生文本。会话切换使结果版本失效；底层识别未被立即中断。
 - SAPI 使用独立 Offline speech 线程，原文朗读不会阻塞音频控制。停止朗读通过请求版本在 50 ms 检查间隔中触发清空。音频轮询仅允许一个在途任务；MCI 的 A–B 循环是约 300 ms 轮询精度，不是样本精确循环。
 - 缩略图只取真实页面缓存，额外 CPU 缩略图预算 8 MiB，最大 216×300 像素；无缓存时显示页码，跳转后再生成，不批量渲染全书。

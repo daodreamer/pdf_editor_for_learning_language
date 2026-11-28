@@ -31,3 +31,23 @@ struct OcrBookConfig {
     static constexpr int profilesPerBook = 2;                 // e.g. fra and fra+eng kept side by side
     static constexpr bool enabledByDefault = true;
 };
+
+// Word-book review (docs/WORD_REVIEW.md). Scheduling is FSRS-6 with its published default
+// weights; the remaining values are product choices, kept here so tests and docs share them.
+struct ReviewConfig {
+    static constexpr int maxWords = 5000;
+    static constexpr double desiredRetention = 0.9;
+    static constexpr int maxIntervalDays = 365;
+    // Learning steps for new words and relearning steps after "forgot", in seconds.
+    static constexpr int learningSteps[] = {60, 600};
+    static constexpr int relearningSteps[] = {600};
+    // A review day starts at this local hour, so evening reviews count toward the same day.
+    static constexpr int dayStartHour = 4;
+    // When nothing else is left, learning cards due within this many seconds are shown early.
+    static constexpr int learnAheadSeconds = 20 * 60;
+    static constexpr int defaultNewPerDay = 20;
+    static constexpr int defaultReviewsPerDay = 200;
+    static constexpr int maxPerDay = 9999;
+    // Characters of an example sentence; longer sentences are cut around the word.
+    static constexpr int sentenceLimit = 400;
+};

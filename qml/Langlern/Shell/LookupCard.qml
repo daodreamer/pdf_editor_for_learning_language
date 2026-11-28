@@ -11,13 +11,19 @@ Popup {
     required property OfflineServices services
     property point anchorPoint: Qt.point(width / 2, 0)
     property string context: ""
+    // One-based page of the looked-up word (0 unknown) and the result of the last add attempt
+    // (WorkspaceState.AddResult; 0 while nothing failed).
+    property int page: 0
+    property int addResult: 0
     property int entryIndex: 0
     property bool showConjugation: false
     property int tenseIndex: 0
     // French name of the tense the user last picked ("imparfait"…): later lookups open the
     // conjugation on it, since learners look up many verbs while practising one tense.
     property string preferredTense: ""
-    signal addRequested(string word, string meaning, string context)
+    // word: dictionary form; form: the text as selected; language: dictionary language.
+    signal addRequested(string word, string meaning, string context, string form, string language)
+    signal updateRequested(string word, string context, string form, string language)
     signal tenseChosen(string name)
 
     readonly property var entries: services.lookupEntries
@@ -28,8 +34,10 @@ Popup {
     readonly property var conjugation: entry && entry.conjugation ? entry.conjugation : []
     readonly property url externalUrl: services.externalDictionaryUrl(lemma)
 
-    function show(word: string, sentence: string, point: point): void {
+    function show(word: string, sentence: string, pageNumber: int, point: point): void {
         context = sentence
+        page = pageNumber
+        addResult = 0
         anchorPoint = point
         entryIndex = 0
         showConjugation = false
@@ -271,6 +279,14 @@ Popup {
             background: Rectangle { radius: 12; color: card.theme.fill }
         }
 
+        Text {
+            objectName: "lookupAddStatus"
+            Layout.fillWidth: true
+            visible: card.addResult !== 0
+            text: card.addResult === WorkspaceState.Duplicate ? qsTr("「%1」已在生词本中。可用这里的句子更新例句。").arg(card.lemma)
+                : card.addResult === WorkspaceState.Full ? qsTr("生词本已满，请先删除不再需要的生词。") : qsTr("无法加入这个词。")
+            wrapMode: Text.Wrap; color: card.theme.muted; font.pixelSize: 12; textFormat: Text.PlainText
+        }
         RowLayout {
             spacing: 8
             Row {
@@ -294,13 +310,18 @@ Popup {
             DesignButton {
                 objectName: "lookupAddWord"
                 theme: card.theme; primary: true; text: qsTr("加入生词本"); implicitHeight: 30
+                visible: card.addResult !== WorkspaceState.Duplicate
                 enabled: card.lemma.length > 0
                 onClicked: {
                     const glosses = card.entry ? card.entry.glosses.slice(0, 4).join("\n") : ""
-                    const origin = card.lemma.toLowerCase() !== card.services.lookupWord.toLowerCase() ? "\n（原文：" + card.services.lookupWord + "）" : ""
-                    card.addRequested(card.lemma, (note.text.length ? note.text : glosses) + origin, card.context)
-                    card.close()
+                    card.addRequested(card.lemma, note.text.length ? note.text : glosses, card.context, card.services.lookupWord, card.services.lookupLanguage)
                 }
+            }
+            DesignButton {
+                objectName: "lookupUpdateWord"
+                theme: card.theme; primary: true; text: qsTr("更新例句"); implicitHeight: 30
+                visible: card.addResult === WorkspaceState.Duplicate && card.context.length > 0
+                onClicked: card.updateRequested(card.lemma, card.context, card.services.lookupWord, card.services.lookupLanguage)
             }
         }
     }

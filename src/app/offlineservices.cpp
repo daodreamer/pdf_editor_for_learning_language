@@ -1,4 +1,5 @@
 #include "offlineservices.h"
+#include "wordbook.h"
 #include "runtimepaths.h"
 #include "naturalspeech.h"
 #include "scancleanup.h"
@@ -228,22 +229,7 @@ QUrl OfflineServices::externalDictionaryUrl(const QString& lemma) const {
     return QUrl(QStringLiteral("https://www.frdic.com/dicts/fr/")+QString::fromLatin1(QUrl::toPercentEncoding(word)));
 }
 QString OfflineServices::translationText(const QString& input) {
-    QString text=input;
-    text.replace(QStringLiteral("\r\n"),QStringLiteral("\n"));text.replace(u'\r',u'\n');
-    // A soft hyphen (or PDFium's U+0002 for a generated one) at a line end splits one word.
-    static const QRegularExpression softBreak(QStringLiteral("[\\x{00AD}\\x{0002}][ \\t]*\\n[ \\t]*"));
-    text.remove(softBreak);text.remove(QChar(0x00AD));text.remove(QChar(0x0002));
-    // A visible hyphen at a line end: keep it ("peut-être", "est-ce") and drop the break.
-    static const QRegularExpression hardBreak(QStringLiteral("(\\p{L})-[ \\t]*\\n[ \\t]*(?=\\p{L})"));
-    text.replace(hardBreak,QStringLiteral("\\1-"));
-    static const QRegularExpression item(QStringLiteral("^(?:[—–•·▪*-]|\\d{1,2}[.)](?:\\s|$)|[a-zA-Z][)](?:\\s|$))"));
-    QString out;bool paragraph=false;
-    for(const auto& raw:text.split(u'\n')) {
-        const auto line=raw.simplified();
-        if(line.isEmpty()){paragraph=!out.isEmpty();continue;}
-        if(!out.isEmpty())out+=(paragraph||item.match(line).hasMatch())?u'\n':u' ';
-        out+=line;paragraph=false;
-    }
+    QString out=WordBook::joinPdfLines(input);
     if(out.size()>translationLimit) {
         out.truncate(translationLimit);
         const auto space=out.lastIndexOf(QRegularExpression(QStringLiteral("\\s")));

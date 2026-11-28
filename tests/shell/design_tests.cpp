@@ -35,7 +35,7 @@ private slots:
             WorkspaceState state;state.remember(url,"练习册",8,3);state.setDocument(url.toString());state.toggleBookmark(3);state.toggleBookmark(1);
             state.addWord("weekend","周末","What did you do last weekend?","练习册",3);
             state.addWord("WEEKEND","ignored","","",1);QCOMPARE(state.words().size(),1);QCOMPARE(state.dueCount(),1);
-            state.grade(0,3);QCOMPARE(state.dueCount(),0);state.setLayout(2);state.setToolbar(1);state.setPaper(true);
+            state.grade(state.words()[0].toMap()["id"].toString(),3);QCOMPARE(state.dueCount(),0);state.setLayout(2);state.setToolbar(1);state.setPaper(true);
             QVERIFY(state.nightDim());state.setNightDim(false);
             QCOMPARE(state.lookupLanguage(),QStringLiteral("fr"));state.setLookupLanguage("en");
             QCOMPARE(state.textSize(),12.0);QCOMPARE(state.inkWidth(),2.0);
@@ -391,8 +391,12 @@ private slots:
         QQuickItem* cards=nullptr;QTRY_VERIFY((cards=window->findChild<QQuickItem*>("wordBookPage")));cards->setProperty("revealed",true);
         QQuickItem* meaning=nullptr;QTRY_VERIFY((meaning=window->findChild<QQuickItem*>("wordMeaningEditor")));
         meaning->forceActiveFocus();meaning->setProperty("text",QStringLiteral("edited meaning"));
-        QVERIFY(QMetaObject::invokeMethod(cards,"selectCard",Q_ARG(int,1)));
-        QCOMPARE(workspace->words()[0].toMap()["meaning"].toString(),QStringLiteral("edited meaning"));
+        // Ids, not list positions: the card on screen ("Bonjour") keeps the edit although
+        // "practice" was inserted before it.
+        QCOMPARE(cards->property("selectedId").toString(),workspace->words()[1].toMap()["id"].toString());
+        QVERIFY(QMetaObject::invokeMethod(cards,"selectCard",Q_ARG(QString,workspace->words()[0].toMap()["id"].toString())));
+        QCOMPARE(workspace->words()[1].toMap()["meaning"].toString(),QStringLiteral("edited meaning"));
+        QCOMPARE(workspace->words()[0].toMap()["meaning"].toString(),QStringLiteral("练习"));
         frame->setProperty("screen","reader");workspace->setLayout(1);workspace->setToolbar(1);snap("focus-float");
         workspace->setLayout(2);workspace->setToolbar(2);snap("panel-rail");
         // Hover tips use the shell's rounded card style and name the action, not the button glyph.

@@ -5,7 +5,7 @@
 所有 Qt Test 套件编译为同一个可执行文件 `build/windows/langlern_tests.exe`，第一个参数选择套件，其余参数原样交给 Qt Test：
 
 ```
-build/windows/langlern_tests.exe <shell|reading|text|annotation|ink|storage|design|ocr|speech|all> [QtTest 参数与用例名]
+build/windows/langlern_tests.exe <shell|reading|text|annotation|ink|storage|design|ocr|speech|wordbook|all> [QtTest 参数与用例名]
 ```
 
 例如 `langlern_tests.exe annotation realTextbookAnswerFields -o annotations.log,txt`（需 Qt bin 在 PATH）。CTest 仍按套件分进程运行，名称不变：`shell_interactions`、`reading_invariants`、`text_selection`、`text_annotations`、`ink_annotations`、`storage_export`、`design_workflows`、`ocr_selection`、`natural_speech`，外加 `shell_startup`。下文较早记录中的 `<套件>_tests.exe` 对应现在的 `langlern_tests.exe <套件>`；历史数字保持当时记录。

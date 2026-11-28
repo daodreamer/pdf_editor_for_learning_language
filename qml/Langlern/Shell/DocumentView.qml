@@ -138,7 +138,7 @@ ColumnLayout {
     }
     Connections { target: view.shell; function onAnswerLinesChanged(): void { view.updateAnswerHint() } function onSelectionChanged(): void { view.updateAnswerHint() } }
     Connections { target: view.shell.annotations; function onContentChanged(): void { view.answerHint = Qt.rect(0, 0, 0, 0) } function onSelectionChanged(): void { view.answerHint = Qt.rect(0, 0, 0, 0) } }
-    signal wordRequested(string text, string context)
+    signal wordRequested(string text, string context, int page)
     // Where the lookup card should attach, in Overlay.overlay coordinates; set before wordRequested.
     property point lookupPoint: Qt.point(width / 2, height / 3)
     spacing: 0
@@ -285,7 +285,7 @@ ColumnLayout {
                         color: wordHover.hovered ? view.wash(0.38) : view.wash(0.07)
                         border.color: wordHover.hovered ? "transparent" : view.wash(0.22); radius: 3
                         HoverHandler { id: wordHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { view.lookupPoint = ocrWord.mapToItem(Overlay.overlay, ocrWord.width / 2, ocrWord.height); view.wordRequested(ocrWord.modelData.word, ocrWord.modelData.context) } }
+                        TapHandler { onTapped: { view.lookupPoint = ocrWord.mapToItem(Overlay.overlay, ocrWord.width / 2, ocrWord.height); view.wordRequested(ocrWord.modelData.word, ocrWord.modelData.context, sheet.pageNumber) } }
                         Accessible.role: Accessible.Button; Accessible.name: modelData.word
                     }
                 }
@@ -532,7 +532,7 @@ ColumnLayout {
                 if (view.inputMode !== 0) return
                 if (view.shell.beginTextSelection(position.x + viewport.contentX, position.y + viewport.contentY)) {
                     view.shell.textSelection.expandWord()
-                    if (view.shell.textSelection.ready) { view.lookupPoint = mapToItem(Overlay.overlay, position.x, position.y); view.wordRequested(view.shell.textSelection.text, view.shell.textSelection.context) }
+                    if (view.shell.textSelection.ready) { view.lookupPoint = mapToItem(Overlay.overlay, position.x, position.y); view.wordRequested(view.shell.textSelection.text, view.shell.textSelection.context, view.shell.textSelection.anchorPage + 1) }
                 }
             }
             contentX: viewport.contentX
@@ -593,6 +593,6 @@ ColumnLayout {
         sourceLanguage: view.shell.documentLanguage
         active: view.visible && view.Window.window.active && !inkInput.selectingText && !selectionMouse.pressed
             && (selectionMouse.activeFocus || inkInput.activeFocus) && !viewport.moving
-        onLookupRequested: { view.lookupPoint = Qt.point(anchorPoint.x, anchorPoint.y - 16); view.wordRequested(view.shell.textSelection.text, view.shell.textSelection.context) }
+        onLookupRequested: { view.lookupPoint = Qt.point(anchorPoint.x, anchorPoint.y - 16); view.wordRequested(view.shell.textSelection.text, view.shell.textSelection.context, view.shell.textSelection.anchorPage + 1) }
     }
 }

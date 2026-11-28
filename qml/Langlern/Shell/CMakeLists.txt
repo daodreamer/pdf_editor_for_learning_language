@@ -9,6 +9,8 @@ qt_add_qml_module(shell_ui STATIC
         ../../../src/app/frenchdictionary.h ../../../src/app/frenchdictionary.cpp
         ../../../src/app/annotationtext.h ../../../src/app/annotationtext.cpp
         ../../../src/app/workspacestate.h ../../../src/app/workspacestate.cpp
+        ../../../src/app/reviewscheduler.h ../../../src/app/reviewscheduler.cpp
+        ../../../src/app/wordbook.h ../../../src/app/wordbook.cpp
         ../../../src/app/legacydata.h ../../../src/app/legacydata.cpp
         ../../../src/app/windowchrome.h ../../../src/app/windowchrome.cpp
         ../../../src/app/storageworker.h ../../../src/app/storageworker.cpp

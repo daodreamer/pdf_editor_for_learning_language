@@ -203,7 +203,7 @@ Item {
                     const map = {0: 0, 2: 2, 3: 1, 4: 5}
                     if (inputMode in map && !(pane.tool === 3 && inputMode === 0)) pane.tool = map[inputMode]
                 }
-                onWordRequested: function(text, context) { lookup.show(text, context, lookupPoint) }
+                onWordRequested: function(text, context, page) { lookup.show(text, context, page, lookupPoint) }
             }
             Rectangle {
                 anchors.top: parent.top; anchors.topMargin: 4; anchors.horizontalCenter: parent.horizontalCenter
@@ -894,7 +894,18 @@ Item {
         services: pane.services
         preferredTense: pane.workspace.lookupTense
         onTenseChosen: function(name) { pane.workspace.lookupTense = name }
-        onAddRequested: function(word, meaning, context) { pane.workspace.addWord(word, meaning, context, pane.shell.selectedName, pane.shell.currentPage) }
+        // Saved with the page of the selection (in two-page view that may be the right page).
+        onAddRequested: function(word, meaning, context, form, language) {
+            const page = lookup.page > 0 ? lookup.page : pane.shell.currentPage
+            const result = pane.workspace.addWord(word, meaning, context, pane.shell.selectedName, page, form, language)
+            if (result === WorkspaceState.Added) lookup.close()
+            else lookup.addResult = result
+        }
+        onUpdateRequested: function(word, context, form, language) {
+            const page = lookup.page > 0 ? lookup.page : pane.shell.currentPage
+            pane.workspace.updateWordContext(pane.workspace.findWord(word, language), context, pane.shell.selectedName, page, form)
+            lookup.close()
+        }
     }
     // The lookup language is a saved preference; the service only holds the live value.
     // Likewise the male/female French voice; write back only after the saved value has been applied.

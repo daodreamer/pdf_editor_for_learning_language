@@ -6,6 +6,8 @@
 #include <QUrl>
 #include <QThread>
 #include <QTimer>
+#include <QDateTime>
+#include <functional>
 #include <QtQml/qqmlregistration.h>
 
 class WorkspaceState : public QObject {
@@ -16,7 +18,13 @@ class WorkspaceState : public QObject {
     Q_PROPERTY(QVariantList bookmarks READ bookmarks NOTIFY changed)
     Q_PROPERTY(QString document READ document WRITE setDocument NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
-    Q_PROPERTY(int dueCount READ dueCount NOTIFY changed)
+    // Cards to review now within today's limits (learning steps, reviews, new words).
+    Q_PROPERTY(int dueCount READ dueCount NOTIFY reviewChanged)
+    // Today's progress: done, newDone, reviewsDone, learning, learningLater, reviews, newWords,
+    // remaining, newLeft, reviewsLeft (docs/WORD_REVIEW.md).
+    Q_PROPERTY(QVariantMap reviewToday READ reviewToday NOTIFY reviewChanged)
+    Q_PROPERTY(int newPerDay READ newPerDay WRITE setNewPerDay NOTIFY preferencesChanged)
+    Q_PROPERTY(int reviewsPerDay READ reviewsPerDay WRITE setReviewsPerDay NOTIFY preferencesChanged)
     Q_PROPERTY(int layout READ layout WRITE setLayout NOTIFY preferencesChanged)
     Q_PROPERTY(int toolbar READ toolbar WRITE setToolbar NOTIFY preferencesChanged)
     Q_PROPERTY(bool paper READ paper WRITE setPaper NOTIFY preferencesChanged)
@@ -53,6 +61,13 @@ public:
     QString document() const { return document_; }
     QString error() const { return error_; }
     int dueCount() const;
+    QVariantMap reviewToday() const;
+    int newPerDay() const { return newPerDay_; }
+    int reviewsPerDay() const { return reviewsPerDay_; }
+    void setNewPerDay(int value);
+    void setReviewsPerDay(int value);
+    // Tests inject time (and its time zone); the default is the local system clock.
+    void setClockForTesting(std::function<QDateTime()> clock);
     int layout() const { return layout_; }
     int toolbar() const { return toolbar_; }
     bool paper() const { return paper_; }
@@ -100,14 +115,41 @@ public:
     Q_INVOKABLE void forget(const QUrl& file);
     Q_INVOKABLE bool bookmarked(int page) const;
     Q_INVOKABLE void toggleBookmark(int page);
-    Q_INVOKABLE void addWord(QString word, QString meaning, QString context, QString source, int page);
-    Q_INVOKABLE void editMeaning(int index, QString meaning);
-    Q_INVOKABLE void grade(int index, int grade);
-    Q_INVOKABLE void removeWord(int index);
+    enum AddResult { Added = 0, Duplicate = 1, Full = 2, Invalid = 3 };
+    Q_ENUM(AddResult)
+    // word is the dictionary form (lemma), form the text as selected, lang the dictionary language
+    // ("fr"/"en"; empty = current lookup language). Duplicates: same word and language, any case.
+    Q_INVOKABLE int addWord(QString word, QString meaning, QString context, QString source, int page,
+                            QString form = QString(), QString lang = QString());
+    // Replaces the example sentence and source of an existing word (lookup of a duplicate).
+    Q_INVOKABLE void updateWordContext(const QString& id, QString context, QString source, int page, QString form);
+    Q_INVOKABLE QString findWord(const QString& word, const QString& lang) const;
+    Q_INVOKABLE QVariantMap word(const QString& id) const;
+    Q_INVOKABLE void editMeaning(const QString& id, QString meaning);
+    Q_INVOKABLE void grade(const QString& id, int rating);
+    Q_INVOKABLE void removeWord(const QString& id);
+    // For ratings 1, 2, 3: {seconds until due, days (0 = learning step)} (button hints).
+    Q_INVOKABLE QVariantList gradePreview(const QString& id) const;
+    Q_INVOKABLE bool sourceAvailable(const QString& url) const;
+    // Next card to study now, or empty (Review::nextCard order and today's limits).
+    Q_INVOKABLE QString nextCard() const;
+    // filter 0 all, 1 to review now, 2 new.
+    Q_INVOKABLE QVariantList wordList(int filter) const;
+    // Example sentence as StyledText with the word in bold `color`.
+    Q_INVOKABLE QString contextHtml(const QVariantMap& word, const QString& color) const;
+    // format "csv" or "anki". Returns an error message, empty on success.
+    Q_INVOKABLE QString exportWords(const QUrl& file, const QString& format) const;
 signals:
     void changed();
     void preferencesChanged();
+    void reviewChanged();
 private:
+    QDateTime now() const;
+    int indexOf(const QString& id) const;
+    void wordsChanged();
+    void scheduleReviewTimer();
+    int todayNew() const;
+    int todayReviews() const;
     void save();
     void scheduleSave();
     QVariantMap snapshot() const;
@@ -136,4 +178,9 @@ private:
     QTimer timer_;
     QVariantMap accepted_;
     bool loadBlocked_=false;
+    bool backupPending_=false; // v1 file migrated: copy it to library-v1.json.bak before the first write
+    int newPerDay_, reviewsPerDay_;
+    qint64 reviewDay_=0; int todayNew_=0, todayReviews_=0;
+    std::function<QDateTime()> clock_;
+    QTimer reviewTimer_;
 };
