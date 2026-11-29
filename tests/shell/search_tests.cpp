@@ -2,6 +2,10 @@
 // search over a native text layer and over stored whole-book OCR, cancellation and stale
 // results, keyboard flow in the real UI, and the fixed real textbook. Opt-in measurements and
 // the benchmark feed docs/ARCHITECTURE.md "全文搜索" (benchmarks/run-search.py).
+// fpdfview.h includes <windows.h> on Windows; keep its min/max macros away from std::min/max.
+#if defined(_WIN32) && !defined(NOMINMAX)
+#define NOMINMAX
+#endif
 #include "testsupport.h"
 #include "shellstate.h"
 #include "textsearch.h"
