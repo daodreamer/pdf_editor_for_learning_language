@@ -2,6 +2,7 @@
 #include <QRectF>
 #include <QString>
 #include <QList>
+#include <QMetaType>
 #include <memory>
 
 struct TextCharacter {
@@ -18,3 +19,4 @@ struct TextPage {
     qint64 bytes() const { return qint64(sizeof(TextPage)) + characters.capacity() * qint64(sizeof(TextCharacter)) + error.size()*2; }
 };
 using TextSnapshot = std::shared_ptr<const TextPage>;
+Q_DECLARE_METATYPE(TextSnapshot)

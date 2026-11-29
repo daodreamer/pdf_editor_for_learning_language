@@ -70,6 +70,7 @@ ShellState::ShellState(QObject* parent) : QObject(parent) {
         scheduleTimer_.start();
     });
     initializeStorage();
+    initializeSearch();
     thread_.setObjectName(QStringLiteral("PDFium"));
     thread_.start();
 }
@@ -77,6 +78,8 @@ ShellState::ShellState(QObject* parent) : QObject(parent) {
 ShellState::~ShellState() {
     if(!shuttingDown_ && ocr_)ocr_->invalidate(++ocrRevision_);
     ocrThread_.quit(); ocrThread_.wait();
+    if(searchWorker_) searchWorker_->cancel(); // null once beginShutdown handed it to its thread's end
+    searchThread_.quit(); searchThread_.wait();
     storageThread_.quit(); storageThread_.wait();
     if (thread_.isRunning()) {
         if (!shuttingDown_) worker_->shutdown();
@@ -105,6 +108,7 @@ void ShellState::selectFile(const QUrl& url) {
         exportStatus_.clear();
         storageStatus_=QStringLiteral("正在校验 PDF 并恢复练习…"); emit storageChanged();
         textSelection_.reset();
+        search_.reset();
         resetOcr();
         closeBookSession();
         emit answerLinesChanged();
@@ -134,6 +138,7 @@ void ShellState::clearSelection() {
     QGuiApplication::inputMethod()->reset();
     restoring_=true; annotations_.reset(); restoring_=false;
     textSelection_.reset();
+    search_.reset();
     resetOcr();
     closeBookSession();
     emit answerLinesChanged();
@@ -446,12 +451,17 @@ void ShellState::beginShutdown() {
     QGuiApplication::inputMethod()->reset();
     restoring_=true; annotations_.reset(); restoring_=false;
     textSelection_.reset();
+    search_.reset();
     resetOcr();
     closeBookSession();
     busy_ = false;
     statusText_ = QStringLiteral("正在关闭文档…");
     emit selectionChanged();
     ocrThread_.quit();
+    // The search thread holds no PDFium or GPU resources; its running page ends on its own and the
+    // worker is deleted with the thread, so nothing may call it from here on.
+    searchWorker_=nullptr;
+    searchThread_.quit();
     worker_->shutdown();
 }
 
@@ -480,7 +490,7 @@ void ShellState::setOcrSelectionEnabled(bool enabled) {
 void ShellState::setOcrLanguage(QString language) {
     if(language!="fra" && language!="eng" && language!="chi_sim" && language!="fra+eng")return;
     if(ocrLanguage_==language)return;
-    resetOcr();closeBookSession();ocrLanguage_=std::move(language);textSelection_.clearOcr();updateOcrDemand();emit ocrChanged();
+    resetOcr();closeBookSession();search_.reset();ocrLanguage_=std::move(language);textSelection_.clearOcr();updateOcrDemand();emit ocrChanged();
     openBook(); // the new language has its own stored profile; the old one is never read for it
     scheduleTimer_.start();
     // Text recognized in the old language says little about the document.
@@ -939,6 +949,7 @@ void ShellState::ensureOcrWorker() {
         for(int p:nativePages)bookQueue_.set(p,OcrBookQueue::State::Native);
         bookError_=error;bookQueue_.setReady(error.isEmpty());
         updateBookStatus();
+        search_.refresh(); // stored pages are searchable now
         if(!inFlight_)scheduleTimer_.start();
     });
     connect(ocr_,&OcrWorker::bookCleared,this,[this](quint64 book,QString error){
@@ -1017,6 +1028,7 @@ void ShellState::clearBookOcr() {
     if(shuttingDown_ || identity_.isEmpty())return;
     resetOcr();
     textSelection_.clearOcr();
+    search_.reset();
     ++bookToken_;bookQueue_.reset(pageCount_);bookProfile_.clear();bookError_.clear();
     ensureOcrWorker();
     if(!ocr_)return;
@@ -1044,4 +1056,68 @@ void ShellState::updateBookStatus() {
     else status=tr("空闲时继续识别");
     bookStatus_=status;
     emit ocrBookChanged();
+}
+
+// ---- Full-text search (docs/ARCHITECTURE.md "全文搜索") ----
+void ShellState::initializeSearch() {
+    searchWorker_=new SearchWorker;
+    searchWorker_->moveToThread(&searchThread_);
+    connect(&searchThread_,&QThread::finished,searchWorker_,&QObject::deleteLater);
+    // PDF text layers: search thread -> (UI) -> PDFium lane -> search thread.
+    connect(searchWorker_,&SearchWorker::needText,this,[this](quint64 session,quint64 generation,QList<int> pages){
+        if(shuttingDown_ || session!=session_ || generation!=search_.generation()) return;
+        worker_->extractText({session,generation,std::move(pages)});
+    });
+    connect(worker_,&PdfWorker::textExtracted,searchWorker_,&SearchWorker::acceptText);
+    connect(searchWorker_,&SearchWorker::batch,&search_,&DocumentSearch::accept);
+    DocumentSearch::Backend backend;
+    backend.prepare=[this](SearchJob& job) { return prepareSearch(job); };
+    backend.submit=[this](SearchJob job) { if(searchWorker_) searchWorker_->submit(std::move(job)); };
+    backend.cancel=[this] { if(searchWorker_) searchWorker_->cancel(); worker_->cancelText(); };
+    backend.currentPage=[this] { return page_; };
+    backend.ocrPending=[this] { return bookQueue_.ready() && bookQueue_.enabled() && !bookQueue_.complete(); };
+    search_.setBackend(std::move(backend));
+    searchThread_.setObjectName(QStringLiteral("Search"));
+    searchThread_.start(QThread::LowPriority);
+}
+bool ShellState::prepareSearch(SearchJob& job) {
+    if(shuttingDown_ || path_.isEmpty() || pageCount_<=0) return false;
+    job.session=session_;
+    // Nearest the reader first, the following page before the preceding one at equal distance.
+    job.order.reserve(pageCount_);
+    job.order.append(page_);
+    for(int d=1;job.order.size()<pageCount_;++d) {
+        if(page_+d<pageCount_) job.order.append(page_+d);
+        if(page_-d>=0) job.order.append(page_-d);
+    }
+    if(bookQueue_.ready() && !bookProfile_.isEmpty()) {
+        for(int p=0;p<pageCount_;++p) if(bookQueue_.isDone(p)) job.stored.insert(p);
+        job.reader=ocrBookReader();
+    }
+    return true;
+}
+QPointF ShellState::revealArea(int page,QRectF area) {
+    const QPointF unchanged(0,model_.offset());
+    if(shuttingDown_ || page<0 || page>=pageCount_ || !area.isValid()) return unchanged;
+    noteInteraction();
+    annotations_.cancelGesture();
+    page_=page;
+    const double w=model_.pageWidth(),h=model_.height(page);
+    const double top=model_.top(page)+area.top()*h, bottom=model_.top(page)+area.bottom()*h;
+    double y=model_.offset();
+    // Leave the view where it is when the hit is already comfortably inside it.
+    if(top<y+viewportHeight_*0.1 || bottom>y+viewportHeight_*0.9) y=top-viewportHeight_/3;
+    model_.setViewport(y,viewportHeight_,viewportWidth_,zoom_);
+    annotations_.setActivePages(model_.priority());
+    const double left=model_.left(page)+area.left()*w, right=model_.left(page)+area.right()*w;
+    double x=0;
+    if(model_.contentWidth()>viewportWidth_+1) {
+        x=(left+right)/2-viewportWidth_/2;
+        x=std::clamp(x,0.0,std::max(0.0,model_.contentWidth()-viewportWidth_));
+    }
+    emit layoutChanged();
+    emit imageChanged();
+    model_.recordDemand(page_,viewportAttached_ ? model_.targetWidth(page_,dpr_) : renderWidth_);
+    request();
+    return {x,model_.offset()};
 }

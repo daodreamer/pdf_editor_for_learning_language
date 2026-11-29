@@ -32,6 +32,17 @@ struct OcrBookConfig {
     static constexpr bool enabledByDefault = true;
 };
 
+// Full-text search (docs/ARCHITECTURE.md "全文搜索"). Measured on the fixed textbook: a stored
+// OCR page reads, verifies and decodes in ~0.18 ms, so pages are scanned on every search with
+// no index; PDFium text pages (~2 ms each) are cached on the search thread within a budget.
+struct SearchConfig {
+    static constexpr int debounceMs = 200;             // typing pause before a search starts
+    static constexpr int maxHits = 5000;               // results kept per search; the search stops there
+    static constexpr int pdfSliceMs = 8;               // longest PDFium text slice before a render may run
+    static constexpr int batchMs = 16;                 // results reach the UI at most this often
+    static constexpr qint64 nativeTextBytes = 32 * 1024 * 1024; // cached PDF text layers (LRU)
+};
+
 // Word-book review (docs/WORD_REVIEW.md). Scheduling is FSRS-6 with its published default
 // weights; the remaining values are product choices, kept here so tests and docs share them.
 struct ReviewConfig {

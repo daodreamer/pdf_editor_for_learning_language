@@ -57,6 +57,13 @@ struct PdfFrame {
     bool boxesOnly = false; // follows the page frame; carries no image
 };
 Q_DECLARE_METATYPE(PdfFrame)
+// Text layers for full-text search (docs/ARCHITECTURE.md "全文搜索"): a lane below every render
+// request on the same PDFium thread, run in short slices so a render waits at most one slice.
+struct PdfTextJob {
+    quint64 session = 0;
+    quint64 generation = 0;
+    QList<int> pages; // in the order wanted (nearest the reader first)
+};
 
 class PdfWorker final : public QObject {
     Q_OBJECT
@@ -69,12 +76,18 @@ public:
     void exportPdf(quint64 session, QString source, QString target, QByteArray identity, AnnotationSnapshot snapshot);
     void optimizeScan(quint64 session, QString target, QByteArray identity, QVariantMap options);
     void cancelScan() { scanCancelled_.store(true); }
+    // Replaces any earlier text job; only an open document of `session` is read (never opened
+    // for search). Each page is reported once through textExtracted.
+    void extractText(PdfTextJob job);
+    void cancelText(); // the running text job stops after its current page
 signals:
     void exportProgress(quint64 session, int page, int pages);
     void exportFinished(quint64 session, quint64 revision, QString error);
     void scanProgress(quint64 session, int page, int pages);
     void scanFinished(quint64 session, QString target, QString error);
     void frameReady(PdfFrame frame);
+    // text: characters of the page (empty: no text layer); null when the page cannot be read.
+    void textExtracted(quint64 session, quint64 generation, int page, TextSnapshot text);
     void nativeClosed(quint64 session, int handles);
     void requestStarted(quint64 revision);
     void requestFinished(quint64 revision);
@@ -84,10 +97,13 @@ private:
     void drain();
     bool current(quint64 revision) const;
     void execute(const PdfRequest& request);
+    void textSlice(PdfTextJob job);
     struct Engine;
     std::unique_ptr<Engine> engine_;
     std::mutex mutex_;
     std::optional<PdfRequest> pending_;
+    std::optional<PdfTextJob> textJob_;
+    std::atomic<quint64> textLatest_{0};
     std::atomic<quint64> latest_{0};
     std::atomic<bool> stopping_{false};
     bool scheduled_ = false;

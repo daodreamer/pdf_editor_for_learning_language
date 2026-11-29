@@ -1,5 +1,69 @@
 # 系统架构设计
 
+## 全文搜索增量契约（2026-11-28）
+
+范围：搜索 PDF 原生文字层和全书后台识别已保存的整页 OCR（`OcrBookReader`，见 OCR_SELECTION.md）。不重做 OCR 队列；未识别的扫描页不在结果中，搜索框显示被跳过的页数。框选区域识别的结果不进入书目存储，因此不参与搜索。
+
+**模块**
+
+| 模块 | 线程 | 职责 |
+| --- | --- | --- |
+| `src/pdf/textsearch.*` | 任意（纯函数） | 折叠、行连接、匹配、上下文片段 |
+| `src/pdf/textbands.*` | 任意（纯函数） | 选区与搜索命中共用的高亮几何（从 TextSelection 移出，行为不变） |
+| `PdfWorker::extractText` | PDFium | 文字层车道：优先级低于所有渲染请求 |
+| `SearchWorker`（`src/app/searchworker.*`） | 新的低优先级 “Search” 线程 | 读取存储的 OCR 页；缓存 PDF 文字层；匹配；分批输出 |
+| `DocumentSearch`（`src/app/documentsearch.*`） | UI | 查询、防抖、按页排序的结果模型、当前命中、高亮 |
+| `SearchPanel.qml` 和 `DocumentView` 中的两层 `SelectionItem` | UI / Scene Graph | 搜索框、结果列表、命中高亮 |
+
+**匹配规则**（`TextSearch`）：
+- 页面字符和查询按同一规则折叠：NFKD 分解，再做 Unicode 大小写折叠；默认去掉非间距组合符号（重音）。另外 œ→oe、æ→ae、ß→ss，弯撇号统一为 `'`，U+2010/2011 统一为 `-`。
+- 区分重音时保留组合符号，命中也不能停在一个分解字符的中间，所以 “e” 不会命中 “e+◌́”。
+- 空格和换行连续出现时折叠为一个空格。两侧都是中日韩字符时，不插入空格，OCR 在汉字间插入的空格也去掉，因此中文按子串匹配。
+- 行尾的 `-`（前面是字母）、PDFium 的 U+0002 和软连字符 U+00AD 在可搜索文本中记为一个连字标记，同时吞掉后面的换行。匹配时，这个标记可以对应查询中的 `-`，也可以跳过：“élève” 和 “porte-monnaie” 都能跨行命中。行内的 `-` 仍是普通字符。
+- 每个可搜索字符单元记录它来自哪个原字符；命中映射回原字符区间 `[first,last]`，再扩到同一字形的完整字符。
+- 高亮带由 `TextBands::bands` 计算，与选区高亮完全相同：归一化显示坐标，已包含 /Rotate 和裁剪；竖排文字每个字形一块。缩放不会改变高亮带。
+
+**数据流**
+1. 输入后防抖 200 ms，Enter 立即开始。新输入立刻递增 generation 并取消两条车道。
+2. `ShellState::prepareSearch` 按距离当前页由近到远排页（距离相同时后一页优先），把 `OcrBookQueue` 中为 Done 的页标为存储页，并附上 reader。
+3. `SearchWorker::run` 先通过 `needText` 把既不是存储页、又不在缓存中的页交给 UI，UI 转给 `PdfWorker::extractText`。然后它在本线程逐页读取存储页并匹配。两条车道同时运行，各自按由近到远的顺序处理。
+4. PDFium 车道只在 `drain()` 没有渲染请求时运行，每片最多 8 ms（`SearchConfig::pdfSliceMs`）。片内每读完一页都检查是否有新的渲染请求；文档只用已打开的会话读取，搜索从不打开或切换文档。
+5. 结果最多每 16 ms 合并成一批发出，但首批命中立即发出。`DocumentSearch::accept` 检查 session 和 generation，按页码和字符顺序插入。
+6. 选中某个命中时发出 `revealRequested`，`ShellState::revealArea` 把命中滚到视口上方约 1/3 处；放大后视口比页面宽时，水平方向也让命中居中。
+
+**线程与生命周期**
+- PDFium 调用仍然只在唯一的 PDFium 线程上，搜索线程不调用 PDFium。存储页读取发生在搜索线程，书目存储是原子替换的，reader 可在任意线程使用。
+- 取消：两条车道都用原子 generation，在页与页之间检查（PDFium 车道在单页字符循环内也检查）。已经开始的单页 `FPDFText_LoadPage` 无法中断，结束后结果作废。
+- 过期结果：UI 丢弃 generation 或 session 不符的批次。切换或关闭文档、更换识别语言、清除本书识别结果时，调用 `DocumentSearch::reset`，停止搜索并清空结果；书目存储打开后用当前查询重新搜索一次。
+- 退出：`beginShutdown` 先 reset，再让 Search 线程退出；worker 随线程结束删除，此后不再访问它。PDFium 线程停止时，未完成的文字任务也被丢弃。
+
+**扫描还是建索引（测量依据）**
+
+数据来自 `benchmarks/run-search.py` 的 cost 阶段（M4，Release，热缓存）：
+- 固定教材已存储的 OCR：153 页，309,665 字符。逐页读取、SHA-256 校验和解码共 24–27 ms，首次冷读 46 ms；匹配 2 ms；一次全书扫描 26–48 ms，约 0.2 ms/页。照此推算，1000 页约 0.2 s。
+- 合成文字层 PDF：300 页，89 万字符。`FPDF_LoadPage` 加 `FPDFText_LoadPage` 约 1.6 ms/页，取字符约 0.014 ms/页，匹配约 0.016 ms/页。
+
+结论：不建持久索引，每次搜索都逐页扫描。
+- OCR 存储页不缓存，靠 OS 文件缓存。
+- PDF 文字层的成本几乎全在 PDFium 加载页面，所以 SearchWorker 在本会话内用 LRU 缓存已读的 `TextSnapshot`。预算是 `SearchConfig::nativeTextBytes` = 32 MiB，按 `TextPage::bytes()` 计（约 48 B/字符，约 70 万字符）。没有文字层的页也缓存，只占几十字节。修改查询后重搜，不再访问 PDFium。
+- 超出预算的页以后重新读取。
+
+**固定教材本机回归**（2026-11-28，M4、macOS 27.2.1、Qt 6.8.3 Release、144 Hz；`benchmarks/results/search-20261128-01/`，命令 `run-search.py --repeat 3 --seconds 20`，OCR 存储复制自 `ocr-book-20261127-01`，153 页全部已识别）：
+- 首个结果与全书搜索（从第 34 页开始，3 次）：bonjour 9 处，首个 12.4 ms，全书 52–62 ms；eleve 87 处，1.1–12.5 / 40 ms；français 83 处，0.8–12.4 / 39–41 ms；leçon 49 处，11–12.6 / 38–40 ms；aujourd'hui 17 处，12 / 37–38.5 ms；zzzz 0 处，全书 34–37 ms。首个结果约 12 ms 多为 UI 线程在帧之间才处理排队信号，未单独证实。
+- 滚动帧时间（每秒一屏，Qt frameSwapped 间隔，3×20 s 合并）：全书搜索连续运行（每轮约 615 次搜索）时 P50 9.60 / P95 13.95 / P99 15.00 / 最大 17.05 ms，超过 16.67 ms 的 4 帧（5809 帧）；不搜索时 9.66 / 12.86 / 13.72 / 18.50 ms，1 帧（5895 帧）。进程峰值 RSS 438–461 MiB 对 427–428 MiB（整个测试进程）。
+- 原 PDF SHA-256 前后一致（`c34e87b6…98d4b`）。没有存储时 153 页都报告为未识别，提示正确。
+
+**内存预算**
+- 缓存不超过 32 MiB。
+- 结果不超过 5000 处（`SearchConfig::maxHits`），每处包含两段约 40 字符的上下文和少量矩形。
+- 每条车道一次只处理一页临时文字，单页上限仍是 65536 字符。
+
+**限制**
+- 当前一处命中的高亮在结果列表外没有“第几页”的浮标。
+- 后台识别完成新页后，不会自动增量重搜，只提示“后台识别完成后可再次搜索”。
+- OCR 错字会影响命中。
+- 文字层的字符顺序由 PDF 决定，多栏页可能出现跨栏的“短语”命中。
+
 ## Supertonic 3 法语男/女声增量契约（2026-11-11）
 
 用户要求提高朗读音量与清晰度，并改用 Supertonic 3 的男声 M1 与女声 F3，默认男声，可在设置中切换；本节替代下文 Pocket TTS / Estelle 契约（其余线程与生命周期约束沿用）。独立 C++20 DLL `langlern_speech` 直接调用 ONNX Runtime 1.23.2 CPU 执行时长预测、文本编码、8 步流匹配和声码器四个图，按名称绑定输入；Qt Core 只用于 Unicode NFKD 规范化、JSON 资源和文本切分。不需要 G2P/espeak、SentencePiece、Python、GPU 或网络。应用侧 `NaturalSpeech` 通过窄 C ABI（创建/采样率/生成/销毁）延迟加载，校验内嵌 `speech.lock.json` 中的全部文件散列后才加载模型。

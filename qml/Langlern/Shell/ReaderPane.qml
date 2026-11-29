@@ -63,6 +63,24 @@ Item {
             pane.feedback.open()
         }
     }
+    // Find: ⌘F / Ctrl+F opens the find bar; the next/previous hit is ⌘G / ⇧⌘G on macOS and
+    // F3 / Shift+F3 on Windows (where Ctrl+G is go to page). Enter / Shift+Enter in the field.
+    Shortcut {
+        objectName: "findShortcut"
+        sequences: [StandardKey.Find]
+        enabled: pane.visible && pane.shell.pageCount > 0
+        onActivated: { pane.shell.finishTextEditing(); searchPanel.openAndFocus() }
+    }
+    Shortcut {
+        sequences: Qt.platform.os === "osx" ? [StandardKey.FindNext] : ["F3"]
+        enabled: pane.visible && pane.shell.search.open
+        onActivated: pane.shell.search.next()
+    }
+    Shortcut {
+        sequences: Qt.platform.os === "osx" ? [StandardKey.FindPrevious] : ["Shift+F3"]
+        enabled: pane.visible && pane.shell.search.open
+        onActivated: pane.shell.search.previous()
+    }
     // Go to page: ⌘⌥G on macOS (Preview), Ctrl+G on Windows.
     Shortcut {
         sequence: Qt.platform.os === "osx" ? "Ctrl+Alt+G" : "Ctrl+G"
@@ -164,6 +182,7 @@ Item {
                     DesignButton { objectName: "nextPageButton"; theme: pane.theme; text: "›"; anchors.verticalCenter: parent.verticalCenter; enabled: pane.shell.doublePage ? pane.spreadFirst + 2 <= pane.shell.pageCount : pane.shell.currentPage < pane.shell.pageCount; onClicked: pane.shell.goToPage(pane.shell.doublePage ? pane.spreadFirst + 2 : pane.shell.currentPage + 1); Accessible.name: pane.shell.doublePage ? qsTr("下一组") : qsTr("下一页") }
                 }
                 Divider { anchors.verticalCenter: parent.verticalCenter }
+                DesignButton { objectName: "searchButton"; theme: pane.theme; text: qsTr("搜索全书"); symbol: "search"; iconOnly: true; anchors.verticalCenter: parent.verticalCenter; selected: pane.shell.search.open; enabled: pane.shell.pageCount > 0; onClicked: pane.shell.search.open ? searchPanel.close() : searchPanel.openAndFocus(); Accessible.name: Qt.platform.os === "osx" ? qsTr("搜索全书（⌘F）") : qsTr("搜索全书（Ctrl+F）") }
                 DesignButton { theme: pane.theme; text: "⚑"; anchors.verticalCenter: parent.verticalCenter; selected: { const pages = pane.workspace.bookmarks; return pages.includes(pane.shell.currentPage) } onClicked: pane.workspace.toggleBookmark(pane.shell.currentPage); Accessible.name: qsTr("切换书签") }
                 DesignButton { theme: pane.theme; text: qsTr("生词本 %1").arg(pane.workspace.words.length); anchors.verticalCenter: parent.verticalCenter; visible: pane.width > 700; onClicked: pane.wordsRequested() }
                 DesignButton { theme: pane.theme; text: "♪"; anchors.verticalCenter: parent.verticalCenter; selected: pane.audioVisible; onClicked: pane.audioVisible = !pane.audioVisible; Accessible.name: qsTr("本地音频") }
@@ -204,6 +223,14 @@ Item {
                     if (inputMode in map && !(pane.tool === 3 && inputMode === 0)) pane.tool = map[inputMode]
                 }
                 onWordRequested: function(text, context, page) { lookup.show(text, context, page, lookupPoint) }
+            }
+            SearchPanel {
+                id: searchPanel
+                anchors.top: parent.top; anchors.topMargin: 52
+                anchors.right: parent.right; anchors.rightMargin: 12
+                z: 5
+                theme: pane.theme; shell: pane.shell
+                onClosed: document.takeKeyboard()
             }
             Rectangle {
                 anchors.top: parent.top; anchors.topMargin: 4; anchors.horizontalCenter: parent.horizontalCenter

@@ -28,6 +28,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <functional>
 
 namespace {
 constexpr qint64 maxImageBytes = 64 * 1024 * 1024;
@@ -60,6 +61,39 @@ int readBlock(void* context, unsigned long offset, unsigned char* data, unsigned
 
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+// Characters of a page in normalized display coordinates (after /Rotate and crop). Null when
+// `current` turns false part way. Pages over the selection limit carry an error instead.
+std::shared_ptr<TextPage> readText(FPDF_PAGE page, const std::function<bool()>& current) {
+    auto snapshot = std::make_shared<TextPage>();
+    TrackedHandle<ScopedFPDFTextPage> text(FPDFText_LoadPage(page));
+    require(bool(text), "无法读取页面文字层。");
+    const int count = FPDFText_CountChars(text.get());
+    require(count >= 0, "读取文字字符数失败。");
+    if (count > ReadingConfig::textCharacters) {
+        snapshot->error = QStringLiteral("此页文字超过选择上限（65536 字符）。");
+        return snapshot;
+    }
+    snapshot->characters.reserve(count);
+    constexpr int device = ReadingConfig::textDeviceSize;
+    const auto map = [&](double x, double y) {
+        int dx = 0, dy = 0;
+        require(FPDF_PageToDevice(page,0,0,device,device,0,x,y,&dx,&dy), "文字坐标转换失败。");
+        return QPointF(double(dx)/device,double(dy)/device);
+    };
+    for (int i=0; i<count; ++i) {
+        if (!current()) return nullptr;
+        TextCharacter c;
+        c.unicode = char32_t(FPDFText_GetUnicode(text.get(),i));
+        double left=0,charRight=0,bottom=0,top=0;
+        if (FPDFText_GetCharBox(text.get(),i,&left,&charRight,&bottom,&top)
+            && std::isfinite(left) && std::isfinite(charRight) && std::isfinite(bottom) && std::isfinite(top)) {
+            c.box = QRectF(map(left,top),map(charRight,bottom)).normalized().intersected(QRectF(0,0,1,1));
+            c.visible = !c.box.isEmpty();
+        }
+        snapshot->characters.append(c);
+    }
+    return snapshot;
 }
 }
 
@@ -102,6 +136,54 @@ void PdfWorker::cancel(quint64 revision) {
     std::lock_guard lock(mutex_);
     latest_.store(revision);
     pending_.reset();
+}
+void PdfWorker::extractText(PdfTextJob job) {
+    std::lock_guard lock(mutex_);
+    if (stopping_) return;
+    textLatest_.store(job.generation);
+    textJob_ = std::move(job);
+    if (!scheduled_) {
+        scheduled_ = true;
+        QMetaObject::invokeMethod(this, &PdfWorker::drain, Qt::QueuedConnection);
+    }
+}
+void PdfWorker::cancelText() {
+    std::lock_guard lock(mutex_);
+    textLatest_.store(0); // generations start at 1
+    textJob_.reset();
+}
+void PdfWorker::textSlice(PdfTextJob job) {
+    const auto live = [&] { return !stopping_ && textLatest_.load() == job.generation; };
+    if (!live()) return;
+    // Search never opens or switches the document: a closed or other session has no pages.
+    if (!engine_ || engine_->session != job.session || !engine_->document) {
+        for (int p : job.pages) emit textExtracted(job.session, job.generation, p, nullptr);
+        return;
+    }
+    QElapsedTimer slice; slice.start();
+    int done = 0;
+    while (done < job.pages.size() && live()) {
+        const int number = job.pages[done];
+        TextSnapshot text;
+        try {
+            if (number >= 0 && number < FPDF_GetPageCount(engine_->document.get())) {
+                TrackedHandle<ScopedFPDFPage> page(FPDF_LoadPage(engine_->document.get(), number));
+                if (page) text = readText(page.get(), live);
+            }
+        } catch (const std::exception&) { text.reset(); }
+        if (!live()) return; // a partial page is not a result
+        ++done;
+        emit textExtracted(job.session, job.generation, number, text);
+        if (slice.elapsed() >= SearchConfig::pdfSliceMs) break;
+        std::lock_guard lock(mutex_);
+        if (pending_) break; // a render request goes first
+    }
+    qInfo("pdf_search_text session=%llu generation=%llu pages=%d remaining=%lld slice_ms=%.3f", job.session, job.generation,
+          done, qint64(job.pages.size() - done), slice.nsecsElapsed() / 1e6);
+    if (done >= job.pages.size()) return;
+    job.pages.remove(0, done);
+    std::lock_guard lock(mutex_);
+    if (!textJob_ && textLatest_.load() == job.generation && !stopping_) textJob_ = std::move(job);
 }
 void PdfWorker::optimizeScan(quint64 session,QString target,QByteArray identity,QVariantMap options) {
     scanCancelled_.store(false);
@@ -152,6 +234,7 @@ void PdfWorker::shutdown() {
     std::lock_guard lock(mutex_);
     stopping_.store(true);
     pending_.reset();
+    textJob_.reset();
     if (!scheduled_) {
         scheduled_ = true;
         QMetaObject::invokeMethod(this, &PdfWorker::drain, Qt::QueuedConnection);
@@ -162,10 +245,12 @@ void PdfWorker::drain() {
         qFatal("PDFium worker thread violation");
     for (;;) {
         std::optional<PdfRequest> request;
+        std::optional<PdfTextJob> text;
         {
             std::lock_guard lock(mutex_);
             request.swap(pending_);
-            if (!request && !stopping_) { scheduled_ = false; return; }
+            if (!request && !stopping_) text.swap(textJob_);
+            if (!request && !text && !stopping_) { scheduled_ = false; return; }
         }
         if (stopping_) {
             const auto session = engine_ ? engine_->session : 0;
@@ -175,6 +260,7 @@ void PdfWorker::drain() {
             emit stopped();
             return;
         }
+        if (!request) { textSlice(std::move(*text)); continue; }
         emit requestStarted(request->revision);
         execute(*request);
         emit requestFinished(request->revision);
@@ -275,34 +361,8 @@ void PdfWorker::execute(const PdfRequest& r) {
         }
         if (r.textOnly) {
             result.errorCode = QStringLiteral("text");
-            auto snapshot = std::make_shared<TextPage>();
-            TrackedHandle<ScopedFPDFTextPage> text(FPDFText_LoadPage(page.get()));
-            require(bool(text), "无法读取页面文字层。");
-            const int count = FPDFText_CountChars(text.get());
-            require(count >= 0, "读取文字字符数失败。");
-            if (count > ReadingConfig::textCharacters) {
-                snapshot->error = QStringLiteral("此页文字超过选择上限（65536 字符）。");
-            } else {
-                snapshot->characters.reserve(count);
-                constexpr int device = ReadingConfig::textDeviceSize;
-                const auto map = [&](double x, double y) {
-                    int dx = 0, dy = 0;
-                    require(FPDF_PageToDevice(page.get(),0,0,device,device,0,x,y,&dx,&dy), "文字坐标转换失败。");
-                    return QPointF(double(dx)/device,double(dy)/device);
-                };
-                for (int i=0; i<count; ++i) {
-                    if (!current(r.revision)) return;
-                    TextCharacter c;
-                    c.unicode = char32_t(FPDFText_GetUnicode(text.get(),i));
-                    double left=0,charRight=0,bottom=0,top=0;
-                    if (FPDFText_GetCharBox(text.get(),i,&left,&charRight,&bottom,&top)
-                        && std::isfinite(left) && std::isfinite(charRight) && std::isfinite(bottom) && std::isfinite(top)) {
-                        c.box = QRectF(map(left,top),map(charRight,bottom)).normalized().intersected(QRectF(0,0,1,1));
-                        c.visible = !c.box.isEmpty();
-                    }
-                    snapshot->characters.append(c);
-                }
-            }
+            auto snapshot = readText(page.get(), [&] { return current(r.revision); });
+            if (!snapshot) return;
             result.text = std::move(snapshot);
             result.errorCode.clear();
             qInfo("pdf_text session=%llu page=%d chars=%lld worker_ms=%.3f",r.session,r.page,

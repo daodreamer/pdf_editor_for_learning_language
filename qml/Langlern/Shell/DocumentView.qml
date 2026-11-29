@@ -186,6 +186,15 @@ ColumnLayout {
             }
         }
         Timer { id: viewportTimer; interval: 16; onTriggered: viewport.report() }
+        // A search hit chosen in the find bar: the view scrolls so it is in sight.
+        Connections {
+            target: view.shell.search
+            function onRevealRequested(page: int, area: rect): void {
+                if (wheelGlide.running) wheelGlide.stop()
+                const origin = view.shell.revealArea(page, area)
+                viewport.contentX = origin.x
+            }
+        }
         Repeater {
             model: view.shell.readingModel
             delegate: Rectangle {
@@ -212,6 +221,24 @@ ColumnLayout {
                     opacity: view.theme.dark && view.nightDim ? 0.88 : 1
                     Accessible.role: Accessible.Graphic
                     Accessible.name: qsTr("PDF 第 %1 页").arg(sheet.pageNumber)
+                }
+                // Search hits: their own layer over the page image, under ink and answers; typing in
+                // the find bar never touches the PDF rendering.
+                SelectionItem {
+                    objectName: "searchHits"
+                    anchors.fill: parent
+                    visible: view.shell.search.open
+                    color: "#5cffc21a"
+                    rectangles: { const version = view.shell.search.version; return view.shell.search.rectangles(sheet.pageNumber - 1) }
+                    Accessible.ignored: true
+                }
+                SelectionItem {
+                    objectName: "searchCurrentHit"
+                    anchors.fill: parent
+                    visible: view.shell.search.open
+                    color: "#99ff8a1f"
+                    rectangles: { const version = view.shell.search.version; return view.shell.search.currentRectangles(sheet.pageNumber - 1) }
+                    Accessible.ignored: true
                 }
                 // Faint, read-only comparison round (display only; never hit by tools).
                 readonly property string overlayRound: { const v = view.shell.annotations.practiceVersion; return view.shell.annotations.overlayRound(sheet.pageNumber - 1) }

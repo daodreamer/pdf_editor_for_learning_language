@@ -6,6 +6,7 @@
 #include "pdfworker.h"
 #include "readingmodel.h"
 #include "textselection.h"
+#include "documentsearch.h"
 #include "annotationmodel.h"
 #include "storageworker.h"
 #include "ocrworker.h"
@@ -43,6 +44,8 @@ class ShellState : public QObject {
     Q_PROPERTY(double pageRatio READ pageRatio NOTIFY selectionChanged)
     Q_PROPERTY(QString errorCode READ errorCode NOTIFY selectionChanged)
     Q_PROPERTY(TextSelection* textSelection READ textSelection CONSTANT)
+    // Full-text search over the text layer and stored OCR (docs/ARCHITECTURE.md "全文搜索").
+    Q_PROPERTY(DocumentSearch* search READ search CONSTANT)
     Q_PROPERTY(AnnotationModel* annotations READ annotations CONSTANT)
     Q_PROPERTY(QString storageStatus READ storageStatus NOTIFY storageChanged)
     Q_PROPERTY(QString exportStatus READ exportStatus NOTIFY storageChanged)
@@ -149,6 +152,10 @@ public:
     Q_INVOKABLE double pageHeight(int page) const { return model_.height(page); }
     Q_INVOKABLE double pageWidth() const { return model_.pageWidth(); }
     TextSelection* textSelection() { return &textSelection_; }
+    DocumentSearch* search() { return &search_; }
+    // Scrolls so the normalized `area` of `page` is in view (about a third from the top) and
+    // returns the content origin {contentX, contentY} for the view.
+    Q_INVOKABLE QPointF revealArea(int page, QRectF area);
     Q_INVOKABLE bool beginTextSelection(double x, double y);
     Q_INVOKABLE void extendTextSelection(double x, double y);
     double contentHeight() const { return model_.contentHeight(); }
@@ -209,6 +216,11 @@ private:
     void ensureOcr(int page, bool force=false, QRectF region=QRectF(0,0,1,1));
     void resetOcr();
     void updateOcrDemand();
+    void initializeSearch();
+    bool prepareSearch(SearchJob& job);
+    QThread searchThread_;
+    SearchWorker* searchWorker_ = nullptr; // deleted by QThread::finished
+    DocumentSearch search_;
     QThread ocrThread_;
     QPointer<OcrWorker> ocr_;
     quint64 ocrRevision_ = 0;

@@ -55,4 +55,3 @@ private:
     bool scheduled_ = false;
     std::atomic<quint64> latest_{0};
 };
-Q_DECLARE_METATYPE(TextSnapshot)
