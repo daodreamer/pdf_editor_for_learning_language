@@ -49,7 +49,10 @@ void InkInput::setShell(ShellState* shell) {
     cancel(); if(shell_) disconnect(shell_,nullptr,this,nullptr);
     shell_=shell;
     if(shell_) {
-        connect(shell_,&ShellState::layoutChanged,this,&InkInput::cancel);
+        // A layout change (resize, zoom, two-page toggle) ends ink and pending taps, whose points
+        // are in view coordinates. A text selection in progress keeps going: its anchor is stored
+        // in page coordinates and the next pointer move re-extends it from the new layout.
+        connect(shell_,&ShellState::layoutChanged,this,[this]{ if(!selectingText_) cancel(); });
         connect(shell_,&ShellState::layoutChanged,this,&InkInput::updateToolCursor); // pen size follows zoom
     }
     emit shellChanged();

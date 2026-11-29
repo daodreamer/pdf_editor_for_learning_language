@@ -159,6 +159,9 @@ private slots:
                 <<"card"<<(card?card->property("visible").toBool():false)<<"covering"<<covering.join(',');
         }
         QVERIFY(input->selectingText());
+        // A layout change mid-gesture (CI windows still settling their size) keeps the selection going.
+        emit shell.layoutChanged();
+        QVERIFY(input->selectingText());
         // The text cursor holds for the whole drag (hover is suspended while pressed).
         QVERIFY(QGuiApplication::overrideCursor());QCOMPARE(QGuiApplication::overrideCursor()->shape(),Qt::IBeamCursor);
         QTest::mouseMove(window,finish,20);
@@ -167,7 +170,8 @@ private slots:
         QTRY_VERIFY(!QGuiApplication::overrideCursor());
         QTRY_COMPARE(shell.textSelection()->text(),QStringLiteral("Hello World"));
         QVERIFY(shell.annotations()->inkSnapshot().isEmpty());QVERIFY(shell.annotations()->snapshot().isEmpty());
-        auto* copy=findItem(window->contentItem(),"copyPageSelection");QVERIFY(copy);QTRY_VERIFY(copy->isVisible());
+        // The selection toolbar is a popup: its items join the scene only once it opens.
+        QQuickItem* copy=nullptr;QTRY_VERIFY((copy=findItem(window->contentItem(),"copyPageSelection")) && copy->isVisible());
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,itemCenter(copy));
         QTRY_COMPARE(QGuiApplication::clipboard()->text(),QStringLiteral("Hello World"));QCOMPARE(shell.textSelection()->text(),QStringLiteral("Hello World"));
         QTest::keyClick(window,Qt::Key_Escape);QVERIFY(!shell.textSelection()->ready());
