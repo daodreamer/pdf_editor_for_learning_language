@@ -16,6 +16,7 @@ Rectangle {
     }
     signal openRequested()
     signal exportRequested()
+    signal shortcutsRequested()
     property string screen: "library"
     property string observed: ""
     property real observedSession: -1
@@ -109,6 +110,8 @@ Rectangle {
             NavItem { text: qsTr("最近阅读"); symbol: "recent"; active: frame.screen === "library" && frame.recentOnly; onClicked: { frame.recentOnly = true; frame.screen = "library" } }
             NavItem { text: qsTr("生词本"); symbol: "book"; count: String(frame.workspace.words.length); active: frame.screen === "words"; onClicked: frame.screen = "words" }
             Item { Layout.fillHeight: true }
+            NavItem { objectName: "navHelp"; text: qsTr("帮助"); implicitHeight: 38; font.pixelSize: 13; onClicked: infoPopup.show("help") }
+            NavItem { objectName: "navAbout"; text: qsTr("关于 LinguaPDF"); implicitHeight: 38; font.pixelSize: 13; onClicked: infoPopup.show("about") }
             NavItem { text: qsTr("外观与布局"); implicitHeight: 38; font.pixelSize: 13; onClicked: settings.open() }
         }
         Item {
@@ -170,6 +173,7 @@ Rectangle {
         wrapMode: Text.WordWrap; color: frame.theme.danger; textFormat: Text.PlainText
         background: Rectangle { radius: Math.min(height / 2, 20); color: frame.theme.card; border.color: frame.theme.line }
     }
+    InfoPopup { id: infoPopup; theme: frame.theme; onShortcutsRequested: frame.shortcutsRequested() }
     // ⌘, on macOS (system Settings convention), Ctrl+, on Windows.
     Shortcut { sequence: "Ctrl+,"; onActivated: settings.open() }
     Popup {

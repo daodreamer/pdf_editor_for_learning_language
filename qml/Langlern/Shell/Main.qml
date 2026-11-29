@@ -259,5 +259,6 @@ ApplicationWindow {
         inputSources: inputSources
         onOpenRequested: window.chooseFile()
         onExportRequested: exportSheet.open()
+        onShortcutsRequested: helpLoader.active = true
     }
 }

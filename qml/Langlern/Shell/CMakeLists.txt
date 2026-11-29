@@ -3,7 +3,7 @@ qt_add_qml_module(shell_ui STATIC
     VERSION 1.0
     CLASS_NAME LanglernShellPlugin
     DEPENDENCIES QtQuick QtQuick.Shapes QtQuick.Controls QtQuick.Layouts QtQuick.Dialogs
-    QML_FILES Main.qml Theme.qml DocumentView.qml TextNote.qml TextFormatPopover.qml SelectionActions.qml ActionButton.qml LineIcon.qml DesignButton.qml StudyTools.qml WorkspaceFrame.qml LibraryPage.qml BookCover.qml ReaderPane.qml PageSidebar.qml WordBookPage.qml ImportPage.qml AudioStrip.qml StudyProgress.qml DesignSwitch.qml DesignCombo.qml HoverTip.qml LookupCard.qml SearchPanel.qml
+    QML_FILES Main.qml Theme.qml DocumentView.qml TextNote.qml TextFormatPopover.qml SelectionActions.qml ActionButton.qml LineIcon.qml DesignButton.qml StudyTools.qml WorkspaceFrame.qml LibraryPage.qml BookCover.qml ReaderPane.qml PageSidebar.qml WordBookPage.qml ImportPage.qml AudioStrip.qml StudyProgress.qml DesignSwitch.qml DesignCombo.qml HoverTip.qml LookupCard.qml SearchPanel.qml InfoPopup.qml
     SOURCES ../../../src/app/offlineservices.h ../../../src/app/offlineservices.cpp
         ../../../src/app/naturalspeech.h ../../../src/app/naturalspeech.cpp
         ../../../src/app/frenchdictionary.h ../../../src/app/frenchdictionary.cpp
@@ -60,4 +60,10 @@ qt_add_resources(shell_ui "speech_manifest"
     PREFIX "/speech"
     BASE "../../../third_party"
     FILES ../../../third_party/speech.lock.json
+)
+# App icon for the About page; the executable keeps its own copy for the window icon.
+qt_add_resources(shell_ui "about_icon"
+    PREFIX "/about"
+    BASE "../../../assets"
+    FILES ../../../assets/icons/linguapdf-128.png
 )

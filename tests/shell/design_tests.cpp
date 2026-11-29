@@ -432,6 +432,36 @@ private slots:
         QVERIFY2(warnings.isEmpty(),qPrintable(warnings.join('\n')));
         window->close();QTRY_VERIFY(shell.shutdownComplete());
     }
+    void aboutAndHelpPages() {
+        ShellState shell;QQmlApplicationEngine engine;QStringList warnings;
+        connect(&engine,&QQmlEngine::warnings,this,[&](const QList<QQmlError>& errors){for(const auto& e:errors)warnings.append(e.toString());});
+        engine.setInitialProperties({{"shell",QVariant::fromValue(&shell)}});engine.loadFromModule("Langlern.Shell","Main");
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));QVERIFY(window);
+        QVERIFY(showTestWindow(window));
+        const auto output=qEnvironmentVariable("LANGLERN_SCREENSHOT_DIR");
+        const auto snap=[&](const QString& name){if(output.isEmpty())return;QTest::qWait(180);QVERIFY(window->grabWindow().save(QDir(output).filePath(name+".png")));};
+        const auto click=[&](const char* name){
+            auto* item=window->findChild<QQuickItem*>(QString::fromLatin1(name));QVERIFY2(item,name);
+            QTRY_VERIFY(item->isVisible());
+            QTest::mouseClick(window,Qt::LeftButton,{},item->mapToScene(QPointF(item->width()/2,item->height()/2)).toPoint());};
+        auto* info=window->findChild<QObject*>("infoPopup");QVERIFY(info);
+        click("navAbout");QTRY_VERIFY(info->property("opened").toBool());
+        QCOMPARE(info->property("page").toString(),QStringLiteral("about"));
+        QCOMPARE(info->property("version").toString(),QStringLiteral("1.0.0"));
+        auto* version=window->findChild<QQuickItem*>("aboutVersion");QVERIFY(version);
+        QCOMPARE(version->property("text").toString(),QStringLiteral("版本 1.0.0"));
+        snap("about");
+        click("infoClose");QTRY_VERIFY(!info->property("visible").toBool());
+        click("navHelp");QTRY_VERIFY(info->property("opened").toBool());
+        QCOMPARE(info->property("page").toString(),QStringLiteral("help"));
+        snap("help");
+        shell.cycleTheme();shell.cycleTheme();snap("help-dark");
+        // The help page leads to the full shortcut list.
+        click("helpShortcuts");QTRY_VERIFY(!info->property("visible").toBool());
+        auto* shortcuts=window->findChild<QObject*>("helpLoader");QVERIFY(shortcuts);QTRY_VERIFY(shortcuts->property("active").toBool());
+        QVERIFY2(warnings.isEmpty(),qPrintable(warnings.join('\n')));
+        window->close();QTRY_VERIFY(shell.shutdownComplete());
+    }
 };
 LANGLERN_TEST_SUITE(DesignTests,"design")
 #include "design_tests.moc"
