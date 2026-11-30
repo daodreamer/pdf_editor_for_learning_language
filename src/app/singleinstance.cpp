@@ -31,31 +31,35 @@ QString SingleInstance::defaultName() {
     return QStringLiteral("LinguaPDF-%1").arg(QString::fromLatin1(digest));
 }
 
-QByteArray SingleInstance::encode(const QStringList& files) {
-    return QJsonDocument(QJsonObject{{QStringLiteral("open"), QJsonArray::fromStringList(files)}})
-        .toJson(QJsonDocument::Compact) + '\n';
+QByteArray SingleInstance::encode(const Request& request) {
+    QJsonObject message{{QStringLiteral("open"), QJsonArray::fromStringList(request.files)}};
+    if (request.newWindow) message.insert(QStringLiteral("window"), true);
+    return QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n';
 }
 
-QStringList SingleInstance::decode(const QByteArray& message) {
+SingleInstance::Request SingleInstance::decode(const QByteArray& message) {
     if (message.size() > maxMessageBytes) return {};
     QJsonParseError error{};
     const auto document = QJsonDocument::fromJson(message.trimmed(), &error);
     if (error.error != QJsonParseError::NoError || !document.isObject()) return {};
-    const auto list = document.object().value(QStringLiteral("open"));
-    if (!list.isArray()) return {};
-    QStringList files;
+    const auto object = document.object();
+    const auto list = object.value(QStringLiteral("open"));
+    const auto window = object.value(QStringLiteral("window"));
+    if (!list.isArray() || !(window.isUndefined() || window.isBool())) return {};
+    Request request;
+    request.newWindow = window.toBool(false);
     for (const auto& item : list.toArray()) {
         if (!item.isString()) return {};
         const auto path = item.toString();
         if (path.isEmpty() || !QDir::isAbsolutePath(path)) return {};
-        files.append(path);
-        if (files.size() > maxFiles) return {};
+        request.files.append(path);
+        if (request.files.size() > maxFiles) return {};
     }
-    return files;
+    return request;
 }
 
-bool SingleInstance::forward(const QString& name, const QStringList& files, int timeoutMs) {
-    if (files.isEmpty()) return false;
+bool SingleInstance::forward(const QString& name, const Request& request, int timeoutMs) {
+    if (request.isEmpty()) return false;
     QLocalSocket socket;
     socket.connectToServer(name);
     if (!socket.waitForConnected(timeoutMs)) return false;
@@ -64,7 +68,7 @@ bool SingleInstance::forward(const QString& name, const QStringList& files, int 
     // process that has the user's input, which is this one).
     AllowSetForegroundWindow(ASFW_ANY);
 #endif
-    socket.write(encode(files));
+    socket.write(encode(request));
     if (!socket.waitForBytesWritten(timeoutMs)) return false;
     // The receiver answers once it has queued the files; no answer = open them here instead.
     while (!socket.canReadLine())
@@ -85,11 +89,12 @@ bool SingleInstance::listen() {
                 connect(socket, &QLocalSocket::readyRead, socket, [this, socket] {
                     if (socket->bytesAvailable() > maxMessageBytes) { socket->abort(); return; }
                     if (!socket->canReadLine()) return;
-                    const auto files = decode(socket->readLine());
-                    socket->write(files.isEmpty() ? "error\n" : "ok\n");
+                    const auto request = decode(socket->readLine());
+                    socket->write(request.isEmpty() ? "error\n" : "ok\n");
                     socket->flush();
                     socket->disconnectFromServer();
-                    if (!files.isEmpty()) emit filesReceived(files);
+                    if (request.newWindow) emit newWindowRequested();
+                    if (!request.files.isEmpty()) emit filesReceived(request.files);
                 });
             }
         });

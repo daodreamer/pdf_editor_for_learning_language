@@ -23,13 +23,15 @@
 
 **打开路由**（`AppHub::openUrl`）：同一文件（绝对路径或规范路径相同）只在一个标签页打开——已打开则切到那个标签页并带到前台（练习数据由该标签页持有锁）；否则用指定窗口（无指定时用最近使用的窗口）的当前空标签页；否则在当前标签页右侧新建标签页。书架、生词本来源、拖入文件、⌘O、Finder/资源管理器“打开方式”、命令行、第二个进程转交都走这一路由。续读页码由每个标签页的 `WorkspaceFrame.load(url, page)` 处理。
 
-**多窗口与拖拽**：标签栏只在窗口有两个及以上标签页时显示（与 macOS 预览/访达一致）。拖动标签页在栏内重排；拖离标签栏超过 48 px 或拖出窗口后松开，调用 `AppHub::dropTab`：松开点在另一个 LinguaPDF 窗口上（不在源窗口内）→ 并入该窗口标签栏，源窗口若已空则关闭；否则新建窗口（与源窗口同尺寸，左上角在指针附近）。窗口唯一的标签页不能拆出。移动只是把同一个 `ShellState` 交给另一窗口：文档不重新打开、会话号不变、标注与撤销历史不变；新窗口的 `DocumentView` 以 `shell.scrollOffset` 作为初始位置。⌘N / Ctrl+N 新建空窗口（相对当前窗口错开 32 px）。
+**多窗口与拖拽**：标签栏在窗口有两个及以上标签页时显示（与 macOS 预览/访达一致）；进程有两个及以上窗口时每个窗口都显示，这样拆出的单标签页窗口也能把标签页拖回去。拖动中 `AppHub::dragTab` 用与 `dropTab` 相同的判定（`dropTarget`）标出将要并入的窗口：其 `DocumentTabs::dropHover` 为真，标签栏显示强调色边框和“松开以并入此窗口”；松开、取消或回到源窗口时清除。拖动标签页在栏内重排；拖离标签栏超过 48 px 或拖出窗口后松开，调用 `AppHub::dropTab`：松开点在另一个 LinguaPDF 窗口上（不在源窗口内）→ 并入该窗口标签栏，源窗口若已空则关闭；否则新建窗口（与源窗口同尺寸，左上角在指针附近）。窗口唯一的标签页不能拆成新窗口，但可以拖到另一个窗口上并入，源窗口随即关闭。移动只是把同一个 `ShellState` 交给另一窗口：文档不重新打开、会话号不变、标注与撤销历史不变；新窗口的 `DocumentView` 以 `shell.scrollOffset` 作为初始位置。⌘N / Ctrl+N 新建空窗口（相对当前窗口错开 32 px）。
+
+**应用图标菜单**（`installAppIconMenu`）：macOS 程序坞图标右键菜单有“新建窗口”。本应用不用 Qt Widgets，没有 `QMenu::setAsDockMenu`，因此在 `appiconmenu_mac.mm` 中把 `NSMenu` 交给 Qt 应用代理的 `dockMenu` 属性（运行时 `respondsToSelector` 检查，失败只记日志）；启动日志 `dock_menu items=1 first=新建窗口` 记录的是代理对 `applicationDockMenu:` 的实际返回。Windows 任务栏跳转列表有“新建窗口”任务（`ICustomDestinationList` + `IShellLink`，参数 `--new-window`）；新进程把 `{"open":[],"window":true}` 交给运行中的实例，后者 `AppHub::newWindow()`；无实例时按正常启动显示窗口。标题随界面语言切换。
 
 **共享工作区**：所有窗口共用 `AppHub` 的一个 `WorkspaceState`，避免同进程多个副本各自整文件写回书架而互相覆盖。`document`（新单词来源）在切换标签页、窗口激活和文档载入时设为前台文档；书签改用按文档的 `bookmarksFor(url)` / `toggleBookmarkFor(url, page)`，不依赖 `document`。文字样式、勾选框样式和后台 OCR 开关仍保存在工作区，任一标签页修改后经 `preferencesChanged` 同步到同进程其他标签页。没有 `hub` 时（GUI 测试）`Main.qml` 自建 `WorkspaceState`，行为与以前单文档窗口相同。
 
 **系统输入法**：每个窗口一个 `InputSourceSwitcher`。有两个及以上窗口时只有活动窗口视为“文档已打开”，非活动窗口恢复原输入法，避免两个窗口争夺输入法。
 
-**多开与单实例**：不带 PDF 启动（或 `--new-instance`）的进程总是独立实例（“双开”）。带 PDF 启动时，先连接 `SingleInstance::defaultName()`（`LinguaPDF-` + 数据目录 SHA-256 前 16 位，`LANGLERN_WORKSPACE_DIR` 隔离测试）；接收方解析 `{"open":[绝对路径…]}`、回复 `ok` 后经 `AppHub::openFiles` 打开，发送方退出；无人接收或 1.5 s 内未确认时自行打开。接收方是第一个启动的实例；它退出后，下一个被激活的实例接管（激活时重试 `listen()`）。`listen()` 先探测是否已有存活接收方（Windows 允许多个进程监听同名管道），Unix 上清除崩溃残留的套接字文件。Windows 发送方调用 `AllowSetForegroundWindow(ASFW_ANY)` 让接收方能把窗口带到前台。macOS 上 Finder 打开文件由系统以 `QFileOpenEvent` 交给运行中的应用，同样走 `AppHub::openFiles`。依赖：Qt Network（qtbase 的一部分，与已用 Qt 模块同一许可证与部署方式）。
+**多开与单实例**：不带 PDF 启动（或 `--new-instance`）的进程总是独立实例（“双开”）。带 PDF 启动时，先连接 `SingleInstance::defaultName()`（`LinguaPDF-` + 数据目录 SHA-256 前 16 位，`LANGLERN_WORKSPACE_DIR` 隔离测试）；接收方解析 `{"open":[绝对路径…],"window":可选布尔}`、回复 `ok` 后经 `AppHub::openFiles` 打开，发送方退出；无人接收或 1.5 s 内未确认时自行打开。接收方是第一个启动的实例；它退出后，下一个被激活的实例接管（激活时重试 `listen()`）。`listen()` 先探测是否已有存活接收方（Windows 允许多个进程监听同名管道），Unix 上清除崩溃残留的套接字文件。Windows 发送方调用 `AllowSetForegroundWindow(ASFW_ANY)` 让接收方能把窗口带到前台。macOS 上 Finder 打开文件由系统以 `QFileOpenEvent` 交给运行中的应用，同样走 `AppHub::openFiles`。依赖：Qt Network（qtbase 的一部分，与已用 Qt 模块同一许可证与部署方式）。
 
 **已知限制**：同时运行的两个**进程**各自持有一份 `WorkspaceState`，仍可能互相覆盖书架/生词本文件（多开进程此前即存在；同一进程内的多窗口已避免）。同一文件在两个进程中打开时，后打开者的练习数据为只读（已有存储锁行为）。拖出到新窗口的位置以 Qt 报告的全局坐标为准，未在多显示器混合 DPI 上验证。
 

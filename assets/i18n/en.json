@@ -291,5 +291,7 @@
   "全部快捷键": "All Shortcuts",
   "书架": "Library",
   "关闭标签页": "Close tab",
-  "新建标签页": "New tab"
+  "新建标签页": "New tab",
+  "松开以并入此窗口": "Release to move into this window",
+  "新建窗口": "New window"
 }

@@ -150,17 +150,11 @@ bool AppHub::dropTab(DocumentTabs* from, int index, QPointF global) {
     for (auto& entry : windows_) if (entry.tabs == from) source = &entry;
     ShellState* shell = from ? from->at(index) : nullptr;
     if (!source || !source->window || !shell) return false;
+    dragTab(nullptr, {});
     // Copies, not pointers into windows_: activating a window reorders the list.
     const QPointer<QQuickWindow> sourceWindow = source->window;
     const QPoint point = global.toPoint();
-    std::optional<Window> target;
-    // Over the dragged tab's own window nothing behind it counts.
-    if (!sourceWindow->frameGeometry().contains(point)) {
-        for (const auto& entry : std::as_const(windows_)) {
-            if (entry.window == sourceWindow || !entry.window || !entry.tabs || !entry.window->isVisible()) continue;
-            if (entry.window->frameGeometry().contains(point)) { target = entry; break; }
-        }
-    }
+    const auto target = dropTarget(sourceWindow, point);
     if (target) {
         from->take(index);
         target->tabs->insert(-1, shell, true);
@@ -174,6 +168,25 @@ bool AppHub::dropTab(DocumentTabs* from, int index, QPointF global) {
     from->take(index);
     if (auto* window = factory_(shell, global)) window->resize(size);
     return true;
+}
+
+std::optional<AppHub::Window> AppHub::dropTarget(QQuickWindow* source, QPoint point) const {
+    // Over the dragged tab's own window nothing behind it counts. Several windows under the
+    // point: the most recently used one (windows_ order), which is the one most likely on top.
+    if (!source || source->frameGeometry().contains(point)) return std::nullopt;
+    for (const auto& entry : windows_) {
+        if (entry.window == source || !entry.window || !entry.tabs || !entry.window->isVisible()) continue;
+        if (entry.window->frameGeometry().contains(point)) return entry;
+    }
+    return std::nullopt;
+}
+
+void AppHub::dragTab(DocumentTabs* from, QPointF global) {
+    QQuickWindow* source = nullptr;
+    for (const auto& entry : std::as_const(windows_)) if (from && entry.tabs == from) source = entry.window;
+    const auto target = source ? dropTarget(source, global.toPoint()) : std::nullopt;
+    for (const auto& entry : std::as_const(windows_))
+        if (entry.tabs) entry.tabs->setDropHover(target && entry.tabs == target->tabs);
 }
 
 void AppHub::windowClosed(QQuickWindow* window) {

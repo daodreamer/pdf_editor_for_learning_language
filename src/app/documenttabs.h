@@ -15,6 +15,8 @@ class DocumentTabs : public QAbstractListModel {
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentChanged)
     Q_PROPERTY(ShellState* current READ current NOTIFY currentChanged)
+    // A tab from another window is being dragged over this window: releasing it here merges it.
+    Q_PROPERTY(bool dropHover READ dropHover NOTIFY dropHoverChanged)
 public:
     enum Role { ShellRole = Qt::UserRole + 1, TitleRole, UrlRole, LoadingRole };
     explicit DocumentTabs(QObject* parent = nullptr);
@@ -25,6 +27,8 @@ public:
     int currentIndex() const { return current_; }
     void setCurrentIndex(int index);
     ShellState* current() const;
+    bool dropHover() const { return dropHover_; }
+    void setDropHover(bool hover) { if (hover != dropHover_) { dropHover_ = hover; emit dropHoverChanged(); } }
     Q_INVOKABLE ShellState* at(int index) const;
     Q_INVOKABLE int indexOf(ShellState* shell) const;
     // Tab whose document is `url` (same file, also through another spelling of its path), or -1.
@@ -42,9 +46,11 @@ signals:
     void countChanged();
     void currentChanged();
     void openRequested(ShellState* shell, const QUrl& url, int page);
+    void dropHoverChanged();
 private:
     void updateForeground();
     void watch(ShellState* shell);
     QList<QPointer<ShellState>> tabs_;
     int current_ = -1;
+    bool dropHover_ = false;
 };

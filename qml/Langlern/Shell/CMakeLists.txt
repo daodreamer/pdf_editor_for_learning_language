@@ -22,6 +22,7 @@ qt_add_qml_module(shell_ui STATIC
         ../../../src/app/documenttabs.h ../../../src/app/documenttabs.cpp
         ../../../src/app/apphub.h ../../../src/app/apphub.cpp
         ../../../src/app/singleinstance.h ../../../src/app/singleinstance.cpp
+        ../../../src/app/appiconmenu.h
         ../../../src/app/pageitem.h ../../../src/app/pageitem.cpp
         ../../../src/app/readingmodel.h ../../../src/app/readingmodel.cpp
         ../../../src/app/textselection.h ../../../src/app/textselection.cpp
@@ -36,19 +37,21 @@ qt_add_qml_module(shell_ui STATIC
 target_include_directories(shell_ui PUBLIC ../../../src/app)
 target_link_libraries(shell_ui PUBLIC Qt6::Quick langlern_pdf langlern_ocr PRIVATE Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Sql Qt6::Network)
 if(WIN32)
-    target_link_libraries(shell_ui PRIVATE windowsapp sapi ole32 winmm dwmapi shlwapi)
-    target_sources(shell_ui PRIVATE ../../../src/app/inputsources_win.cpp ../../../src/app/aiplatform_win.cpp)
+    target_link_libraries(shell_ui PRIVATE windowsapp sapi ole32 winmm dwmapi shlwapi propsys)
+    target_sources(shell_ui PRIVATE ../../../src/app/inputsources_win.cpp ../../../src/app/aiplatform_win.cpp
+        ../../../src/app/appiconmenu_win.cpp)
 elseif(NOT APPLE)
-    target_sources(shell_ui PRIVATE ../../../src/app/inputsources_other.cpp ../../../src/app/aiplatform_other.cpp)
+    target_sources(shell_ui PRIVATE ../../../src/app/inputsources_other.cpp ../../../src/app/aiplatform_other.cpp
+        ../../../src/app/appiconmenu_other.cpp)
 endif()
 if(APPLE)
     # System audio, speech and text recognition (AVFoundation, AudioToolbox, Vision); no extra dependencies.
     # Input sources (keyboard follows the document language): Carbon Text Input Sources.
     # "Ask AI" hand-off: AppKit (installed/frontmost apps), ApplicationServices (paste keystroke).
     target_sources(shell_ui PRIVATE ../../../src/app/platformmedia.h ../../../src/app/platformmedia_mac.mm
-        ../../../src/app/inputsources_mac.mm ../../../src/app/aiplatform_mac.mm)
+        ../../../src/app/inputsources_mac.mm ../../../src/app/aiplatform_mac.mm ../../../src/app/appiconmenu_mac.mm)
     set_source_files_properties(../../../src/app/platformmedia_mac.mm ../../../src/app/inputsources_mac.mm
-        ../../../src/app/aiplatform_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        ../../../src/app/aiplatform_mac.mm ../../../src/app/appiconmenu_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(shell_ui PRIVATE "-framework Foundation" "-framework AVFoundation" "-framework AudioToolbox"
         "-framework Vision" "-framework CoreGraphics" "-framework Carbon" "-framework AppKit"
         "-framework ApplicationServices")

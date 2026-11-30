@@ -52,6 +52,9 @@ public:
     // over another LinguaPDF window it joins that window's tabs; anywhere else it becomes a new
     // window there (unless it is its window's only tab). Returns whether the tab moved.
     Q_INVOKABLE bool dropTab(DocumentTabs* from, int index, QPointF global);
+    // While a tab of `from` is dragged at `global`, the window it would join shows it
+    // (DocumentTabs::dropHover). A null `from` ends the drag and clears every hint.
+    Q_INVOKABLE void dragTab(DocumentTabs* from, QPointF global);
     // Windows close their tabs themselves (each tab saves first); the hub then deletes the window
     // and the states that were in it.
     Q_INVOKABLE void windowClosed(QQuickWindow* window);
@@ -63,6 +66,8 @@ private:
     struct Window { QPointer<QQuickWindow> window; QPointer<DocumentTabs> tabs; };
     Window* find(QQuickWindow* window);
     Window* recent();
+    // The other window a tab of `source` released at `point` would join, if any.
+    std::optional<Window> dropTarget(QQuickWindow* source, QPoint point) const;
     void activate(const Window& window, int tab);
     void retire(ShellState* shell);
     void syncTheme(ShellState* source);

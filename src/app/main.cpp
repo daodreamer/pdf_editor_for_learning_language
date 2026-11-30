@@ -3,6 +3,7 @@
 #include "legacydata.h"
 #include "shellstate.h"
 #include "singleinstance.h"
+#include "appiconmenu.h"
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -93,6 +94,7 @@ int main(int argc, char* argv[]) {
     parser.addOption({QStringLiteral("startup-probe"), QStringLiteral("Measure a synthetic Qt input roundtrip after the first frame")});
     parser.addOption({QStringLiteral("quit-after-ready"), QStringLiteral("Exit after startup probe (requires --startup-probe)")});
     parser.addOption({QStringLiteral("new-instance"), QStringLiteral("Open the PDFs in a new LinguaPDF instance instead of the running one")});
+    parser.addOption({QStringLiteral("new-window"), QStringLiteral("Open a new window in the running LinguaPDF (taskbar jump list)")});
     parser.process(app);
     const bool probe = parser.isSet(QStringLiteral("startup-probe"));
     if (parser.isSet(QStringLiteral("quit-after-ready")) && !probe) return 2;
@@ -102,7 +104,8 @@ int main(int argc, char* argv[]) {
     // PDFs opened while LinguaPDF runs become tabs of the running instance; started without PDFs
     // (or with --new-instance) this process is an instance of its own.
     const auto instanceName = SingleInstance::defaultName();
-    if (!probe && !parser.isSet(QStringLiteral("new-instance")) && SingleInstance::forward(instanceName, files)) return 0;
+    const SingleInstance::Request handOver{files, parser.isSet(QStringLiteral("new-window"))};
+    if (!probe && !parser.isSet(QStringLiteral("new-instance")) && SingleInstance::forward(instanceName, handOver)) return 0;
     const auto log = [&clock](const QString& event, QJsonObject fields = {}) {
         fields.insert(QStringLiteral("event"), event);
         fields.insert(QStringLiteral("main_ms"), static_cast<double>(clock.nsecsElapsed()) / 1e6);
@@ -191,6 +194,20 @@ int main(int argc, char* argv[]) {
     // started; when it quits, the next instance the user activates takes over.
     SingleInstance instance(instanceName);
     QObject::connect(&instance, &SingleInstance::filesReceived, &hub, [&hub](const QStringList& received) { hub.openFiles(received); });
+    QObject::connect(&instance, &SingleInstance::newWindowRequested, &hub, &AppHub::newWindow);
+    // Right-click on the Dock / taskbar icon: "New window".
+    // Its title follows the interface language (Settings → English / 中文).
+    if (!probe) {
+        auto english = std::make_shared<std::optional<bool>>();
+        const auto install = [&hub, english] {
+            const bool now = hub.workspace()->english();
+            if (*english == now) return;
+            *english = now;
+            installAppIconMenu(now ? QStringLiteral("New Window") : QStringLiteral("新建窗口"), [&hub] { hub.newWindow(); });
+        };
+        QTimer::singleShot(0, &hub, install);
+        QObject::connect(hub.workspace(), &WorkspaceState::preferencesChanged, &hub, install);
+    }
     if (!probe) {
         QTimer::singleShot(0, &instance, [&instance] { instance.listen(); });
         QObject::connect(&app, &QGuiApplication::applicationStateChanged, &instance, [&instance](Qt::ApplicationState state) {

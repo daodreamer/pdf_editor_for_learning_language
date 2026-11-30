@@ -10,14 +10,30 @@ Rectangle {
     objectName: "tabStrip"
     required property DocumentTabs tabs
     required property Theme theme
+    // Other LinguaPDF windows are open: even a window's only tab can be dragged into one of them.
+    property bool otherWindows: false
     signal closeRequested(int index)
+    // While a tab is dragged away from the strip (screen coordinates), and when the drag ends.
+    signal dragMoved(point global)
+    signal dragEnded()
     signal newTabRequested()
     // index: the dragged tab; global: release point in screen coordinates.
     signal detachRequested(int index, point global)
     // A tab released this far above or below the strip leaves it.
     readonly property real detachDistance: 48
     implicitHeight: 40
-    color: theme.canvas
+    color: tabs.dropHover ? theme.tint : theme.canvas
+    // A tab dragged from another window is over this one: releasing merges it here.
+    Rectangle {
+        objectName: "tabDropHint"
+        visible: strip.tabs.dropHover
+        anchors.fill: parent
+        color: "transparent"; border.color: strip.theme.accent; border.width: 2; radius: 10
+        Text {
+            anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+            text: qsTr("松开以并入此窗口"); font.pixelSize: 12; color: strip.theme.accentText
+        }
+    }
 
     ListView {
         id: list
@@ -89,8 +105,13 @@ Rectangle {
                     if (!moved && Math.abs(mouse.x - pressX) < 6 && Math.abs(mouse.y - tab.height / 2) < 12) return
                     moved = true
                     const inStrip = mapToItem(strip, mouse.x, mouse.y)
-                    tab.detaching = strip.tabs.count > 1 && (inStrip.y < -strip.detachDistance || inStrip.y > strip.height + strip.detachDistance)
-                    if (tab.detaching) return
+                    const window = tab.Window.window
+                    const inWindow = mapToItem(null, mouse.x, mouse.y)
+                    const outside = !window || inWindow.x < 0 || inWindow.y < 0 || inWindow.x > window.width || inWindow.y > window.height
+                    tab.detaching = (strip.tabs.count > 1 || strip.otherWindows)
+                        && (outside || inStrip.y < -strip.detachDistance || inStrip.y > strip.height + strip.detachDistance)
+                    if (tab.detaching) { strip.dragMoved(mapToGlobal(mouse.x, mouse.y)); return }
+                    strip.dragEnded()
                     const inList = mapToItem(list.contentItem, mouse.x, mouse.y)
                     const target = Math.max(0, Math.min(strip.tabs.count - 1, Math.floor(inList.x / (list.tabWidth + list.spacing))))
                     if (target !== tab.index) strip.tabs.move(tab.index, target)
@@ -103,9 +124,10 @@ Rectangle {
                     const outside = !window || inWindow.x < 0 || inWindow.y < 0 || inWindow.x > window.width || inWindow.y > window.height
                     const detach = moved && (tab.detaching || outside)
                     tab.detaching = false
+                    strip.dragEnded()
                     if (detach) strip.detachRequested(tab.index, global)
                 }
-                onCanceled: tab.detaching = false
+                onCanceled: { tab.detaching = false; strip.dragEnded() }
             }
         }
     }

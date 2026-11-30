@@ -281,14 +281,18 @@ ApplicationWindow {
     TabStrip {
         id: tabStrip
         anchors { left: parent.left; right: parent.right; top: parent.top }
-        // Like Preview and Finder: the strip appears once a window has a second tab.
-        visible: tabs.count > 1
+        // Like Preview and Finder: the strip appears once a window has a second tab, and whenever
+        // several windows are open (so a window's only tab can be dragged into another window).
+        visible: tabs.count > 1 || (window.hub !== null && window.hub.windowCount > 1)
+        otherWindows: window.hub !== null && window.hub.windowCount > 1
         height: visible ? implicitHeight : 0
         tabs: tabs
         theme: shellTheme
         onCloseRequested: function(index) { window.closeTab(index) }
         onNewTabRequested: window.newTab()
         onDetachRequested: function(index, global) { if (window.hub) window.hub.dropTab(tabs, index, global) }
+        onDragMoved: function(global) { if (window.hub) window.hub.dragTab(tabs, global) }
+        onDragEnded: if (window.hub) window.hub.dragTab(null, Qt.point(0, 0))
     }
     // One page per tab. Background tabs stay alive (instant switching, no reopening) but hidden:
     // their shortcuts are disabled and their ShellState is in background mode (DocumentTabs).

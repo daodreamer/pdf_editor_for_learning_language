@@ -193,12 +193,25 @@ private slots:
         const QPointF overFirst = first->frameGeometry().center();
         second->setPosition(first->frameGeometry().bottomRight() + QPoint(40, 40));
         QTRY_VERIFY(!second->frameGeometry().contains(overFirst.toPoint()));
+        // With two windows even a window's only tab shows its strip, so it can be dragged back.
+        auto* secondStrip = findItem(second->contentItem(), "tabStrip");
+        QVERIFY(secondStrip && secondStrip->isVisible());
+        QVERIFY(findItem(first->contentItem(), "tabStrip")->isVisible());
+        // While dragged over the first window, that window shows where the tab will go.
+        app.hub.dragTab(secondTabs, overFirst);
+        QVERIFY(tabs->dropHover()); QVERIFY(!secondTabs->dropHover());
+        QVERIFY(findItem(first->contentItem(), "tabDropHint")->isVisible());
+        app.hub.dragTab(secondTabs, QPointF(second->frameGeometry().center()));
+        QVERIFY(!tabs->dropHover()); // back over its own window: no target
+        app.hub.dragTab(secondTabs, overFirst);
         QVERIFY(app.hub.dropTab(secondTabs, 0, overFirst));
+        QVERIFY(!tabs->dropHover()); // the drop clears the hint
         QCOMPARE(tabs->count(), 2);
         QCOMPARE(tabs->current(), moved);
         QPointer<ShellState> alive = moved;
         QTRY_COMPARE_WITH_TIMEOUT(app.hub.windowCount(), 1, 5000);
         QVERIFY(alive);
+        QTRY_VERIFY(findItem(first->contentItem(), "tabStrip")->isVisible()); // two tabs again
         QCOMPARE(tabs->current(), moved);
         QCOMPARE(moved->sessionId(), session);
         QVERIFY(app.closeAll());
@@ -262,22 +275,34 @@ private slots:
         const QStringList files{QStringLiteral(LANGLERN_FIXTURES "/text.pdf"), QStringLiteral(LANGLERN_FIXTURES "/scan.pdf")};
         bool forwarded = false;
         // The receiver answers from its event loop, so the blocking client runs on its own thread.
-        auto* thread = QThread::create([&] { forwarded = SingleInstance::forward(name, files, 5000); });
+        auto* thread = QThread::create([&] { forwarded = SingleInstance::forward(name, {files, false}, 5000); });
         thread->start();
         QTRY_VERIFY_WITH_TIMEOUT(thread->isFinished(), 10000);
         delete thread;
         QVERIFY(forwarded);
         QCOMPARE(received.size(), 1);
         QCOMPARE(received.first().first().toStringList(), files);
-        QVERIFY(!SingleInstance::forward(name + QStringLiteral("-none"), files, 200)); // nobody listens
+        QVERIFY(!SingleInstance::forward(name + QStringLiteral("-none"), {files, false}, 200)); // nobody listens
+        // Taskbar jump list task: a new window in the running instance.
+        QSignalSpy windows(&receiver, &SingleInstance::newWindowRequested);
+        auto* windowThread = QThread::create([&] { forwarded = SingleInstance::forward(name, {{}, true}, 5000); });
+        windowThread->start();
+        QTRY_VERIFY_WITH_TIMEOUT(windowThread->isFinished(), 10000);
+        delete windowThread;
+        QVERIFY(forwarded);
+        QCOMPARE(windows.size(), 1);
+        QCOMPARE(received.size(), 1); // no files in that request
     }
 
     void instanceMessagesAreChecked() {
         const QStringList files{QStringLiteral(LANGLERN_FIXTURES "/text.pdf")};
-        QCOMPARE(SingleInstance::decode(SingleInstance::encode(files)), files);
+        QCOMPARE(SingleInstance::decode(SingleInstance::encode({files, false})).files, files);
+        const auto window = SingleInstance::decode(SingleInstance::encode({{}, true}));
+        QVERIFY(window.newWindow && window.files.isEmpty());
         QVERIFY(SingleInstance::decode("garbage").isEmpty());
         QVERIFY(SingleInstance::decode(R"({"open":["relative.pdf"]})").isEmpty());
         QVERIFY(SingleInstance::decode(R"({"open":[1]})").isEmpty());
+        QVERIFY(SingleInstance::decode(R"({"open":[],"window":"yes"})").isEmpty());
     }
 
     // The fixed real textbook (AGENTS.md) next to another document: both open as tabs, switching
