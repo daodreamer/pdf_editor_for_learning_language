@@ -31,7 +31,7 @@ Popup {
         id: action
         required property string symbol
         required property string tip
-        implicitWidth: 32; implicitHeight: 32; padding: 6
+        implicitWidth: 32; implicitHeight: 32; padding: 7
         focusPolicy: Qt.NoFocus
         contentItem: LineIcon { symbol: action.symbol; size: 18; ink: actions.theme.text }
         background: Rectangle { radius: height / 2; color: action.hovered || action.down ? actions.theme.fill : "transparent" }

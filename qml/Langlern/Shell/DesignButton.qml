@@ -18,20 +18,32 @@ Button {
     implicitHeight: 34
     implicitWidth: labelText.length ? Math.max(34, label.implicitWidth + (iconSymbol.length ? 26 : 0) + 28) : implicitHeight
     padding: labelText.length ? 10 : 7
+    // Basic Button binds horizontalPadding to padding + 2, which pushes a lone icon off the
+    // centre of the round background; icon-only buttons keep all four sides equal.
+    horizontalPadding: labelText.length ? padding + 2 : padding
     font.pixelSize: 13
     font.weight: primary || selected ? Font.DemiBold : Font.Normal
     activeFocusOnTab: true
-    contentItem: Row {
-        spacing: control.labelText.length && control.iconSymbol.length ? 6 : 0
-        LineIcon { visible: control.iconSymbol.length > 0; symbol: control.iconSymbol; ink: control.foreground; anchors.verticalCenter: parent.verticalCenter }
-        Text {
-            id: label
-            text: control.labelText
-            width: Math.max(0, control.availableWidth - (control.iconSymbol.length ? 26 : 0))
-            font: control.font; color: control.foreground
+    contentItem: Item {
+        implicitWidth: content.implicitWidth
+        implicitHeight: content.implicitHeight
+        Row {
+            id: content
+            // An icon-only button centres its glyph in the round background whatever its size.
+            x: control.labelText.length ? 0 : Math.round((parent.width - width) / 2)
             anchors.verticalCenter: parent.verticalCenter
-            horizontalAlignment: control.glyph.length ? Text.AlignLeft : Text.AlignHCenter
-            elide: Text.ElideRight
+            spacing: control.labelText.length && control.iconSymbol.length ? 6 : 0
+            LineIcon { visible: control.iconSymbol.length > 0; symbol: control.iconSymbol; ink: control.foreground; anchors.verticalCenter: parent.verticalCenter }
+            Text {
+                id: label
+                visible: control.labelText.length > 0 || control.iconSymbol.length === 0
+                text: control.labelText
+                width: Math.max(0, control.availableWidth - (control.iconSymbol.length ? 26 : 0))
+                font: control.font; color: control.foreground
+                anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: control.glyph.length ? Text.AlignLeft : Text.AlignHCenter
+                elide: Text.ElideRight
+            }
         }
     }
     background: Rectangle {
