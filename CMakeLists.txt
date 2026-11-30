@@ -10,7 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_OBJCXX_STANDARD 20)
 set(CMAKE_OBJCXX_EXTENSIONS OFF)
-find_package(Qt6 6.8.3 REQUIRED COMPONENTS Core Gui Quick Qml QuickControls2 QuickDialogs2 Sql)
+find_package(Qt6 6.8.3 REQUIRED COMPONENTS Core Gui Quick Qml QuickControls2 QuickDialogs2 Sql Network)
 qt_standard_project_setup(REQUIRES 6.8)
 # Runtime data (fonts/, tessdata/, dictionary/) is staged in the build root and found through
 # applicationDirPath(). Qt sets this output directory only on Windows; use it on every platform.

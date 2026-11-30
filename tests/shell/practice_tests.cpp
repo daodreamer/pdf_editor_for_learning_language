@@ -391,7 +391,7 @@ private slots:
         shell.finishTextEditing();
         // Export sheet: the hidden-answer switch appears only when something is hidden, default on.
         model.setPageHidden(0,true);
-        auto* sheet=engine.rootObjects().first()->findChild<QObject*>("exportSheet"); QVERIFY(sheet);
+        auto* sheet=findDeep<QObject*>(engine.rootObjects().first(),"exportSheet"); QVERIFY(sheet);
         QMetaObject::invokeMethod(sheet,"open"); QTRY_VERIFY(sheet->property("opened").toBool());
         auto* toggle=findItem(window->contentItem(),"exportIncludeHidden");
         QVERIFY(toggle); QVERIFY(toggle->isVisible()); QVERIFY(toggle->property("checked").toBool());
@@ -405,7 +405,7 @@ private slots:
         auto* overlayInk=findItem(window->contentItem(),"roundOverlayInk"); QVERIFY(overlayInk); QTRY_VERIFY(overlayInk->isVisible());
         QTRY_VERIFY(findItem(window->contentItem(),"roundOverlayNote"));
         shot("round-overlay.png");
-        auto* panel=engine.rootObjects().first()->findChild<QObject*>("practiceRoundsPopup"); QVERIFY(panel);
+        auto* panel=findDeep<QObject*>(engine.rootObjects().first(),"practiceRoundsPopup"); QVERIFY(panel);
         QMetaObject::invokeMethod(panel,"open"); QTRY_VERIFY(panel->property("opened").toBool());
         QVERIFY(findItem(window->contentItem(),"restoreRound"));
         shot("rounds-panel.png");

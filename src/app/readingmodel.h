@@ -30,6 +30,8 @@ public:
     bool hasCheckBoxes(int page) const { return boxes_.contains(page); }
     QList<QRectF> checkBoxes(int page) const { return boxes_.value(page); }
     void setBudgets(qint64 cpu, qint64 gpu);
+    // Changes the CPU budget keeping cached pages; pages over it go now (pinned ones stay).
+    void limitCpu(qint64 cpu);
     QImage image(int page) const;
     bool ready(int page, int width) const;
     bool known(int page) const { return page >= 0 && page < known_.size() && known_[page]; }

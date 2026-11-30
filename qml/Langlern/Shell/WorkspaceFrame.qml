@@ -17,6 +17,12 @@ Rectangle {
     signal openRequested()
     signal exportRequested()
     signal shortcutsRequested()
+    // The reader's "close document" (the window decides: close the tab or only the document).
+    signal closeRequested()
+    // When routed, books opened from this tab go to the window (bookRequested): the tab that
+    // already shows the book, this empty tab or a new one. Otherwise they open in this tab.
+    property bool routed: false
+    signal bookRequested(url url, int page)
     property string screen: "library"
     property string observed: ""
     property real observedSession: -1
@@ -26,12 +32,17 @@ Rectangle {
     property bool initialZoomSet: false
     color: theme.canvas
     function openBook(book: var): void {
-        resumePage = book.page || 1
-        if (String(shell.selectedUrl) === book.url && shell.pageCount > 0) {
+        if (routed) bookRequested(book.url, book.page || 1)
+        else load(book.url, book.page || 1)
+    }
+    // Shows `url` in this tab at `page` (1-based; 0 = from the start for a new document).
+    function load(url: url, page: int): void {
+        resumePage = Math.max(1, page)
+        if (String(shell.selectedUrl) === String(url) && shell.pageCount > 0) {
             screen = "reader"
-            shell.goToPage(resumePage)
+            if (page > 0) shell.goToPage(resumePage)
             resumePage = 1
-        } else shell.selectFile(book.url)
+        } else shell.selectFile(url)
     }
     Connections {
         target: frame.shell
@@ -53,20 +64,62 @@ Rectangle {
     }
     Component.onCompleted: {
         services.english = workspace.english
-        if (shell.pageCount > 0) { observed = String(shell.selectedUrl); workspace.document = observed; screen = "reader" }
+        if (shell.pageCount > 0) { observed = String(shell.selectedUrl); observedSession = shell.sessionId; initialZoomSet = true; screen = "reader" }
+        if (visible && shell.pageCount > 0) workspace.document = observed
+        // The last text style the user picked is the style of every new answer, also after
+        // restart and in every tab. Read everything first: each assignment writes the model's
+        // current style back.
+        const notes = shell.annotations
+        const saved = { size: workspace.textSize, color: workspace.textColor, bold: workspace.textBold, italic: workspace.textItalic }
+        shell.checkMarkStyle = workspace.checkMark
+        shell.ocrBookEnabled = workspace.ocrBook
+        notes.defaultFontSize = saved.size
+        notes.defaultTextColor = saved.color
+        notes.defaultBold = saved.bold
+        notes.defaultItalic = saved.italic
+    }
+    // Bookmarks and new words belong to the document of the tab in front.
+    onVisibleChanged: if (visible && shell.pageCount > 0) workspace.document = String(shell.selectedUrl)
+    Connections {
+        target: frame.shell.annotations
+        function onDefaultFontSizeChanged(): void { frame.workspace.textSize = frame.shell.annotations.defaultFontSize }
+        function onDefaultTextStyleChanged(): void {
+            const notes = frame.shell.annotations
+            frame.workspace.textColor = notes.defaultTextColor.toString()
+            frame.workspace.textBold = notes.defaultBold
+            frame.workspace.textItalic = notes.defaultItalic
+        }
+    }
+    Connections { target: frame.shell; function onCheckMarkStyleChanged(): void { frame.workspace.checkMark = frame.shell.checkMarkStyle } }
+    // Background whole-book OCR switch: saved preference <-> ShellState (both setters ignore equal values).
+    Connections { target: frame.shell; function onOcrBookChanged(): void { frame.workspace.ocrBook = frame.shell.ocrBookEnabled } }
+    Connections {
+        target: frame.workspace
+        // A preference changed in another tab or window applies here too (setters ignore equal values).
+        function onPreferencesChanged(): void {
+            const notes = frame.shell.annotations
+            const saved = { size: frame.workspace.textSize, color: frame.workspace.textColor, bold: frame.workspace.textBold, italic: frame.workspace.textItalic }
+            frame.shell.ocrBookEnabled = frame.workspace.ocrBook
+            frame.shell.checkMarkStyle = frame.workspace.checkMark
+            notes.defaultFontSize = saved.size
+            notes.defaultTextColor = saved.color
+            notes.defaultBold = saved.bold
+            notes.defaultItalic = saved.italic
+        }
     }
     DropArea {
         anchors.fill: parent
         onEntered: function(drag) { drag.accepted = drag.hasUrls && drag.urls.length > 0 && !frame.shell.scanning }
         onDropped: function(drop) {
             if (drop.hasUrls && drop.urls.length > 0 && !frame.shell.scanning) {
-                frame.shell.selectFile(drop.urls[0])
+                if (frame.routed) for (let i = 0; i < drop.urls.length; ++i) frame.bookRequested(drop.urls[i], 0)
+                else frame.shell.selectFile(drop.urls[0])
                 drop.acceptProposedAction()
             }
         }
     }
     Timer {
-        interval: 1200; repeat: true; running: frame.shell.pageCount > 0
+        interval: 1200; repeat: true; running: frame.shell.pageCount > 0 && frame.visible
         onTriggered: frame.workspace.updateProgress(frame.shell.selectedUrl, frame.shell.pageCount, frame.shell.currentPage)
     }
     component NavItem: AbstractButton {
@@ -144,6 +197,7 @@ Rectangle {
                 function onSettingsRequested(): void { settings.open() }
                 function onOpenRequested(): void { frame.openRequested() }
                 function onOptimizeRequested(): void { frame.shell.finishTextEditing(); frame.screen = "import" }
+                function onCloseRequested(): void { frame.closeRequested() }
             }
             Loader {
                 id: wordsLoader
@@ -175,7 +229,7 @@ Rectangle {
     }
     InfoPopup { id: infoPopup; theme: frame.theme; onShortcutsRequested: frame.shortcutsRequested() }
     // ⌘, on macOS (system Settings convention), Ctrl+, on Windows.
-    Shortcut { sequence: "Ctrl+,"; onActivated: settings.open() }
+    Shortcut { sequence: "Ctrl+,"; enabled: frame.visible; onActivated: settings.open() }
     Popup {
         id: settings
         objectName: "settingsPopup"

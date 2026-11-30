@@ -9,6 +9,8 @@ Rectangle {
     required property ShellState shell
     required property WorkspaceState workspace
     property bool showBookmarks: false
+    // This document's bookmarks (re-read whenever the shared workspace changes).
+    readonly property var bookmarks: { side.workspace.bookmarks; return side.workspace.bookmarksFor(String(side.shell.selectedUrl)) }
     color: theme.sidebar
     radius: 22
     ColumnLayout {
@@ -39,7 +41,7 @@ Rectangle {
         ListView {
             id: pages
             Layout.fillWidth: true; Layout.fillHeight: true; clip: true; reuseItems: true
-            model: side.showBookmarks ? side.workspace.bookmarks : side.shell.pageCount
+            model: side.showBookmarks ? side.bookmarks : side.shell.pageCount
             spacing: 14; cacheBuffer: 0
             ScrollBar.vertical: ScrollBar {}
             currentIndex: side.shell.currentPage - 1
@@ -67,7 +69,7 @@ Rectangle {
                 }
                 Label { visible: !side.showBookmarks; anchors.horizontalCenter: parent.horizontalCenter; y: 156; text: String(thumb.number); color: thumb.number === side.shell.currentPage ? side.theme.accentText : side.theme.muted; font.pixelSize: 11; font.weight: thumb.number === side.shell.currentPage ? Font.DemiBold : Font.Normal }
             }
-            Label { anchors.centerIn: parent; visible: side.showBookmarks && side.workspace.bookmarks.length === 0; text: qsTr("还没有书签"); color: side.theme.faint }
+            Label { anchors.centerIn: parent; visible: side.showBookmarks && side.bookmarks.length === 0; text: qsTr("还没有书签"); color: side.theme.faint }
         }
     }
 }

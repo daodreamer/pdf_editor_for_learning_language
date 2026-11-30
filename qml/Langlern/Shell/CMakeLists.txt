@@ -3,7 +3,7 @@ qt_add_qml_module(shell_ui STATIC
     VERSION 1.0
     CLASS_NAME LanglernShellPlugin
     DEPENDENCIES QtQuick QtQuick.Shapes QtQuick.Controls QtQuick.Layouts QtQuick.Dialogs
-    QML_FILES Main.qml Theme.qml DocumentView.qml TextNote.qml TextFormatPopover.qml SelectionActions.qml ActionButton.qml LineIcon.qml DesignButton.qml StudyTools.qml WorkspaceFrame.qml LibraryPage.qml BookCover.qml ReaderPane.qml PageSidebar.qml WordBookPage.qml ImportPage.qml AudioStrip.qml StudyProgress.qml DesignSwitch.qml DesignCombo.qml HoverTip.qml LookupCard.qml SearchPanel.qml InfoPopup.qml
+    QML_FILES Main.qml Theme.qml DocumentView.qml TextNote.qml TextFormatPopover.qml SelectionActions.qml ActionButton.qml LineIcon.qml DesignButton.qml StudyTools.qml WorkspaceFrame.qml LibraryPage.qml BookCover.qml ReaderPane.qml PageSidebar.qml WordBookPage.qml ImportPage.qml AudioStrip.qml StudyProgress.qml DesignSwitch.qml DesignCombo.qml HoverTip.qml LookupCard.qml SearchPanel.qml InfoPopup.qml TabStrip.qml
     SOURCES ../../../src/app/offlineservices.h ../../../src/app/offlineservices.cpp
         ../../../src/app/naturalspeech.h ../../../src/app/naturalspeech.cpp
         ../../../src/app/frenchdictionary.h ../../../src/app/frenchdictionary.cpp
@@ -19,6 +19,9 @@ qt_add_qml_module(shell_ui STATIC
         ../../../src/app/inkinput.h ../../../src/app/inkinput.cpp
         ../../../src/app/annotationmodel.h ../../../src/app/annotationmodel.cpp
         ../../../src/app/shellstate.h ../../../src/app/shellstate.cpp
+        ../../../src/app/documenttabs.h ../../../src/app/documenttabs.cpp
+        ../../../src/app/apphub.h ../../../src/app/apphub.cpp
+        ../../../src/app/singleinstance.h ../../../src/app/singleinstance.cpp
         ../../../src/app/pageitem.h ../../../src/app/pageitem.cpp
         ../../../src/app/readingmodel.h ../../../src/app/readingmodel.cpp
         ../../../src/app/textselection.h ../../../src/app/textselection.cpp
@@ -31,7 +34,7 @@ qt_add_qml_module(shell_ui STATIC
         ../../../src/app/aiprompt.h ../../../src/app/aiprompt.cpp
 )
 target_include_directories(shell_ui PUBLIC ../../../src/app)
-target_link_libraries(shell_ui PUBLIC Qt6::Quick langlern_pdf langlern_ocr PRIVATE Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Sql)
+target_link_libraries(shell_ui PUBLIC Qt6::Quick langlern_pdf langlern_ocr PRIVATE Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Sql Qt6::Network)
 if(WIN32)
     target_link_libraries(shell_ui PRIVATE windowsapp sapi ole32 winmm dwmapi shlwapi)
     target_sources(shell_ui PRIVATE ../../../src/app/inputsources_win.cpp ../../../src/app/aiplatform_win.cpp)

@@ -153,7 +153,7 @@ private slots:
                 for(auto* child:item->childItems()) walk(child);
             };
             walk(window->contentItem());
-            auto* card=window->findChild<QObject*>("lookupCard");
+            auto* card=findDeep<QObject*>(window,"lookupCard");
             qInfo()<<"double_drag_missing start"<<start<<"window"<<window->size()<<"active"<<window->isActive()<<"mode"<<input->mode()
                 <<"selection"<<shell.textSelection()->text()<<"notes"<<shell.annotations()->snapshot().size()<<"ink"<<shell.annotations()->inkSnapshot().size()
                 <<"card"<<(card?card->property("visible").toBool():false)<<"covering"<<covering.join(',');
@@ -223,7 +223,7 @@ private slots:
         QTest::mouseDClick(window,Qt::LeftButton,Qt::NoModifier,itemCenter(copy));
         QVERIFY(editor->hasActiveFocus());QVERIFY(!shell.textSelection()->ready());
         QCOMPARE(editor->property("selectedText").toString(),QStringLiteral("onjou"));
-        auto* service=engine.rootObjects().first()->findChild<OfflineServices*>();QVERIFY(service);QSignalSpy speech(service,&OfflineServices::speechChanged);
+        auto* service=findDeep<OfflineServices*>(engine.rootObjects().first());QVERIFY(service);QSignalSpy speech(service,&OfflineServices::speechChanged);
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,itemCenter(speak));QVERIFY(!speech.isEmpty());
         QVERIFY(editor->hasActiveFocus());QCOMPARE(editor->property("selectedText").toString(),QStringLiteral("onjou"));
         service->stopSpeaking();
@@ -244,7 +244,7 @@ private slots:
             if(!out.isEmpty())QVERIFY(window->grabWindow().save(out+"/editor-phrase.png"));
             QVERIFY(QMetaObject::invokeMethod(editor,"select",Q_ARG(int,0),Q_ARG(int,7)));
             QTRY_COMPARE(editor->property("selectedText").toString(),QStringLiteral("Bonjour"));QTRY_VERIFY(!translate->isVisible());
-            auto* card=window->findChild<QObject*>("lookupCard");QVERIFY(card);QVERIFY(!card->property("visible").toBool());
+            auto* card=findDeep<QObject*>(window,"lookupCard");QVERIFY(card);QVERIFY(!card->property("visible").toBool());
             QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,itemCenter(lookup));
             QTRY_VERIFY(card->property("visible").toBool());
             QCOMPARE(service->lookupWord(),QStringLiteral("Bonjour"));
@@ -253,7 +253,7 @@ private slots:
             QVERIFY(QMetaObject::invokeMethod(card,"close"));QTRY_VERIFY(!card->property("visible").toBool());
         }
         window->setHeight(480);
-        auto* settings=window->findChild<QObject*>("ocrSettingsPopup");QVERIFY(settings);QVERIFY(QMetaObject::invokeMethod(settings,"open"));
+        auto* settings=findDeep<QObject*>(window,"ocrSettingsPopup");QVERIFY(settings);QVERIFY(QMetaObject::invokeMethod(settings,"open"));
         QTRY_VERIFY(settings->property("visible").toBool());QTRY_VERIFY(settings->property("height").toDouble()<=window->height()-32);
         if(!out.isEmpty())QVERIFY(window->grabWindow().save(out+"/ocr-settings-small.png"));
         QVERIFY(QMetaObject::invokeMethod(settings,"close"));
@@ -300,7 +300,7 @@ private slots:
         connect(&engine,&QQmlEngine::warnings,this,[&](const QList<QQmlError>& errors){for(const auto& e:errors)warnings.append(e.toString());});
         engine.setInitialProperties({{"shell",QVariant::fromValue(&shell)}});engine.loadFromModule("Langlern.Shell","Main");
         auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));QVERIFY(window);QVERIFY(showTestWindow(window));
-        auto* service=window->findChild<OfflineServices*>();QVERIFY(service);service->setLookupLanguage("fr");
+        auto* service=findDeep<OfflineServices*>(window);QVERIFY(service);service->setLookupLanguage("fr");
         shell.selectFile(QUrl::fromLocalFile(path));QTRY_VERIFY_WITH_TIMEOUT(shell.storageReady(),30000);QTRY_VERIFY_WITH_TIMEOUT(shell.pageCount()>34,30000);
         shell.goToPage(34);QTRY_VERIFY_WITH_TIMEOUT(!shell.busy(),30000);
         QElapsedTimer timer;timer.start();
@@ -378,7 +378,7 @@ private slots:
             doubleClick(inWord);
             QTRY_COMPARE(shell.textSelection()->text(),QStringLiteral("rentrera"));
             // Popups are QObjects (not items) parented to the declaring item; overlay coordinates equal scene coordinates.
-            auto* card=window->findChild<QObject*>("lookupCard");QVERIFY(card);
+            auto* card=findDeep<QObject*>(window,"lookupCard");QVERIFY(card);
             if(!card->property("visible").toBool()) {
                 auto* icon=findItem(window->contentItem(),"lookupPageSelection");QVERIFY(icon);QTRY_VERIFY(icon->isVisible());
                 QVERIFY(icon->width()<=36);  // compact entry point
@@ -407,7 +407,7 @@ private slots:
             const auto firstRow=composed["rows"].toList().value(0).toMap();
             QCOMPARE(firstRow["person"].toString(),QStringLiteral("j'/je"));QCOMPARE(firstRow["form"].toString(),QStringLiteral("ai rentré / suis rentré(e)"));
             // Picking a tense chip is remembered for later lookups (learners practise one tense at a time).
-            auto* workspace=window->findChild<WorkspaceState*>();QVERIFY(workspace);QVERIFY(workspace->lookupTense().isEmpty());
+            auto* workspace=findDeep<WorkspaceState*>(window);QVERIFY(workspace);QVERIFY(workspace->lookupTense().isEmpty());
             // Popup content hangs off the overlay: walk the visual tree, not QObject children.
             QQuickItem* chip=nullptr;
             std::function<void(QQuickItem*)> walk=[&](QQuickItem* item) {
@@ -442,7 +442,7 @@ private slots:
             QStringList natural;for(const auto& value:service->speechVoices())if(value.toMap()["id"].toString().startsWith("natural:fr:"))natural.append(value.toMap()["id"].toString());
             QCOMPARE(natural,QStringList({QStringLiteral("natural:fr:male"),QStringLiteral("natural:fr:female")}));
             QCOMPARE(service->frenchVoice(),QStringLiteral("male"));
-            auto* voiceBox=window->findChild<QQuickItem*>(QStringLiteral("speechVoice"));QVERIFY(voiceBox);
+            auto* voiceBox=findDeep<QQuickItem*>(window,QStringLiteral("speechVoice"));QVERIFY(voiceBox);
             QTRY_VERIFY(voiceBox->property("currentText").toString().contains(QStringLiteral("男声")));
             drag(at(first),at(std::min(first+75,int(data->characters.size())-1)));
             QTRY_VERIFY(shell.textSelection()->ready());const auto selected=shell.textSelection()->text();QVERIFY(selected.size()>20);
@@ -451,7 +451,7 @@ private slots:
             // Switching to the female voice in settings updates the choice shown and the saved preference.
             service->setFrenchVoice(QStringLiteral("female"));
             QTRY_VERIFY(voiceBox->property("currentText").toString().contains(QStringLiteral("女声")));
-            auto* workspace=window->findChild<WorkspaceState*>();QVERIFY(workspace);QTRY_COMPARE(workspace->frenchVoice(),QStringLiteral("female"));
+            auto* workspace=findDeep<WorkspaceState*>(window);QVERIFY(workspace);QTRY_COMPARE(workspace->frenchVoice(),QStringLiteral("female"));
             shell.createTextBox(shell.pageLeft(33)+.63*shell.pageWidth(),shell.pageTop(33)+.25*shell.pageHeight(33));
             auto* editor=findItem(window->contentItem(),"annotationEditor");QVERIFY(editor);editor->forceActiveFocus();
             QGuiApplication::clipboard()->setText(QStringLiteral("Bonjour, je parle français."));QTest::keyClick(window,Qt::Key_V,Qt::ControlModifier);

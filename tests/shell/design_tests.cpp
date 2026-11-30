@@ -261,13 +261,13 @@ private slots:
         engine.setInitialProperties({{"shell",QVariant::fromValue(&shell)}});engine.loadFromModule("Langlern.Shell","Main");
         auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));QVERIFY(window);
         QVERIFY(showTestWindow(window));
-        auto* frame=window->findChild<QQuickItem*>("workspaceFrame");QVERIFY(frame);
-        auto* library=window->findChild<QQuickItem*>("libraryPage");QVERIFY(library);
-        auto* services=window->findChild<OfflineServices*>();QVERIFY(services);
+        auto* frame=findItem(window->contentItem(),"workspaceFrame");QVERIFY(frame);
+        auto* library=findItem(window->contentItem(),"libraryPage");QVERIFY(library);
+        auto* services=findDeep<OfflineServices*>(window);QVERIFY(services);
         QSignalSpy choose(frame,SIGNAL(openRequested()));
         QVERIFY(QMetaObject::invokeMethod(library,"importRequested"));QCOMPARE(choose.size(),1);
         // The request opens the (Qt Quick) file dialog; dismiss it like a user would.
-        auto* chooser=window->findChild<QObject*>("fileLoader");QVERIFY(chooser);
+        auto* chooser=findDeep<QObject*>(window,"fileLoader");QVERIFY(chooser);
         QObject* dialog=nullptr;QTRY_VERIFY((dialog=chooser->property("item").value<QObject*>()));
         QTRY_VERIFY(dialog->property("visible").toBool());QVERIFY(QMetaObject::invokeMethod(dialog,"reject"));QTRY_VERIFY(!dialog->property("visible").toBool());
         QCOMPARE(frame->property("screen").toString(),QStringLiteral("library"));
@@ -275,11 +275,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(shell.storageReady(),30000);QTRY_VERIFY_WITH_TIMEOUT(!shell.busy(),30000);
         QTRY_COMPARE(frame->property("screen").toString(),QStringLiteral("reader"));
         QCOMPARE(shell.selectedUrl(),url);QVERIFY(!shell.pageImage().isNull());QVERIFY(!shell.scanning());
-        QVERIFY(!window->findChild<QQuickItem*>("importPage"));QVERIFY(services->preview().isNull());
-        auto* optimize=window->findChild<QObject*>("optimizeScanAction");QVERIFY(optimize);
+        QVERIFY(!findItem(window->contentItem(),"importPage"));QVERIFY(services->preview().isNull());
+        auto* optimize=findDeep<QObject*>(window,"optimizeScanAction");QVERIFY(optimize);
         QVERIFY(QMetaObject::invokeMethod(optimize,"triggered"));
         QTRY_COMPARE(frame->property("screen").toString(),QStringLiteral("import"));
-        auto* page=window->findChild<QQuickItem*>("importPage");QVERIFY(page);
+        auto* page=findItem(window->contentItem(),"importPage");QVERIFY(page);
         QTRY_VERIFY_WITH_TIMEOUT(!services->preview().isNull(),10000);
         QCOMPARE(shell.selectedUrl(),url);QVERIFY(!shell.scanning());
         QVERIFY(QMetaObject::invokeMethod(page,"cancelRequested"));
@@ -293,7 +293,7 @@ private slots:
         QCoreApplication::sendEvent(window,&drop);QVERIFY(drop.isAccepted());
         QTRY_VERIFY_WITH_TIMEOUT(shell.storageReady(),30000);
         QTRY_COMPARE(frame->property("screen").toString(),QStringLiteral("reader"));
-        QCOMPARE(shell.selectedUrl(),url);QVERIFY(!shell.scanning());QVERIFY(!window->findChild<QQuickItem*>("importPage"));
+        QCOMPARE(shell.selectedUrl(),url);QVERIFY(!shell.scanning());QVERIFY(!findItem(window->contentItem(),"importPage"));
         const QFileInfo after(path);
         QCOMPARE(after.size(),before.size());QCOMPARE(after.lastModified(),before.lastModified());
         window->close();QTRY_VERIFY(shell.shutdownComplete());
@@ -307,8 +307,8 @@ private slots:
         auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));QVERIFY(window);
         QVERIFY(showTestWindow(window));
         shell.selectFile(QUrl::fromLocalFile(path));QTRY_VERIFY_WITH_TIMEOUT(shell.storageReady(),30000);
-        auto* button=window->findChild<QQuickItem*>("documentMenuButton");QVERIFY(button);
-        auto* menu=window->findChild<QObject*>("documentMenu");QVERIFY(menu);
+        auto* button=findItem(window->contentItem(),"documentMenuButton");QVERIFY(button);
+        auto* menu=findDeep<QObject*>(window,"documentMenu");QVERIFY(menu);
         const auto click=[&](QQuickItem* item) { QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,item->mapToScene(QPointF(item->width()/2,item->height()/2)).toPoint()); };
         const QList<QSize> sizes{{1440,900},{900,700},{700,580},{1440,900}};
         for(int i=0;i<sizes.size();++i) {
@@ -322,7 +322,7 @@ private slots:
             QVERIFY2(qAbs(rect.top()-anchor.bottom()-8)<=2,qPrintable(QString("menu top %1 != button bottom %2 + 8").arg(rect.top()).arg(anchor.bottom())));
             QVERIFY(rect.left()>=7);QVERIFY(rect.right()<=window->width()-7);QVERIFY(rect.bottom()<=window->height()-7);
             if(i==1) {
-                auto* exportItem=window->findChild<QQuickItem*>("exportButton");QVERIFY(exportItem);
+                auto* exportItem=findItem(window->contentItem(),"exportButton");QVERIFY(exportItem);
                 QTest::mouseMove(window,exportItem->mapToScene(QPointF(exportItem->width()/2,exportItem->height()/2)).toPoint());
                 QTRY_VERIFY(exportItem->property("highlighted").toBool());
             }
@@ -342,7 +342,7 @@ private slots:
                 .arg(i).arg(menu->property("opened").toBool()).arg(focusName()).arg(window->isActive())));
         }
         click(button);QTRY_VERIFY(menu->property("opened").toBool());
-        auto* doublePage=window->findChild<QQuickItem*>("menuDoublePage");QVERIFY(doublePage);
+        auto* doublePage=findItem(window->contentItem(),"menuDoublePage");QVERIFY(doublePage);
         const bool previous=shell.doublePage();click(doublePage);QTRY_COMPARE(shell.doublePage(),!previous);
         QTRY_VERIFY(!menu->property("visible").toBool());
         click(button);QTRY_VERIFY(menu->property("opened").toBool());
@@ -372,10 +372,10 @@ private slots:
         engine.setInitialProperties({{"shell",QVariant::fromValue(&shell)}});engine.loadFromModule("Langlern.Shell","Main");
         auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));QVERIFY(window);
         QVERIFY(showTestWindow(window));
-        auto* frame=window->findChild<QQuickItem*>("workspaceFrame");QVERIFY(frame);
-        auto* workspace=window->findChild<WorkspaceState*>();QVERIFY(workspace);
+        auto* frame=findItem(window->contentItem(),"workspaceFrame");QVERIFY(frame);
+        auto* workspace=findDeep<WorkspaceState*>(window);QVERIFY(workspace);
         // Windows 11 tints the native caption to the shell ground; older systems keep the stock bar.
-        auto* chrome=window->findChild<QObject*>("windowChrome");QVERIFY(chrome);
+        auto* chrome=findDeep<QObject*>(window,"windowChrome");QVERIFY(chrome);
         const bool tintable=QGuiApplication::platformName()==QLatin1String("windows")
             && QOperatingSystemVersion::current()>=QOperatingSystemVersion::Windows11;
         if(tintable)QTRY_VERIFY(chrome->property("tinted").toBool());
@@ -388,8 +388,8 @@ private slots:
         frame->setProperty("screen","library");snap("library");
         frame->setProperty("screen","words");snap("words");
         workspace->addWord("practice","练习","Practice every day","chinese.pdf",1);
-        QQuickItem* cards=nullptr;QTRY_VERIFY((cards=window->findChild<QQuickItem*>("wordBookPage")));cards->setProperty("revealed",true);
-        QQuickItem* meaning=nullptr;QTRY_VERIFY((meaning=window->findChild<QQuickItem*>("wordMeaningEditor")));
+        QQuickItem* cards=nullptr;QTRY_VERIFY((cards=findItem(window->contentItem(),"wordBookPage")));cards->setProperty("revealed",true);
+        QQuickItem* meaning=nullptr;QTRY_VERIFY((meaning=findItem(window->contentItem(),"wordMeaningEditor")));
         meaning->forceActiveFocus();meaning->setProperty("text",QStringLiteral("edited meaning"));
         // Ids, not list positions: the card on screen ("Bonjour") keeps the edit although
         // "practice" was inserted before it.
@@ -401,7 +401,7 @@ private slots:
         workspace->setLayout(2);workspace->setToolbar(2);snap("panel-rail");
         // Hover tips use the shell's rounded card style and name the action, not the button glyph.
         const auto hoverTip=[&](const QString& name){
-            auto* button=window->findChild<QQuickItem*>("documentMenuButton");QVERIFY(button);
+            auto* button=findItem(window->contentItem(),"documentMenuButton");QVERIFY(button);
             // Start elsewhere: an earlier test clicks this same spot, and a move to the
             // unchanged position would not produce a fresh hover.
             QTest::mouseMove(window,QPoint(window->width()/2,window->height()/2));QTest::qWait(50);
@@ -423,11 +423,11 @@ private slots:
         hoverTip("tooltip");
         workspace->setPaper(true);snap("paper");workspace->setPaper(false);shell.cycleTheme();shell.cycleTheme();snap("dark");
         hoverTip("tooltip-dark");
-        auto* services=window->findChild<OfflineServices*>();QVERIFY(services);services->setEnglish(true);
+        auto* services=findDeep<OfflineServices*>(window);QVERIFY(services);services->setEnglish(true);
         QCOMPARE(QCoreApplication::translate("LibraryPage","练习册"),QStringLiteral("Workbooks"));snap("english");services->setEnglish(false);
         window->resize(700,580);snap("compact");
-        frame->setProperty("screen","words");QTRY_VERIFY(window->findChild<QQuickItem*>("wordBookPage"));
-        frame->setProperty("screen","import");QTRY_VERIFY(window->findChild<QQuickItem*>("importPage"));
+        frame->setProperty("screen","words");QTRY_VERIFY(findItem(window->contentItem(),"wordBookPage"));
+        frame->setProperty("screen","import");QTRY_VERIFY(findItem(window->contentItem(),"importPage"));
         frame->setProperty("screen","reader");
         QVERIFY2(warnings.isEmpty(),qPrintable(warnings.join('\n')));
         window->close();QTRY_VERIFY(shell.shutdownComplete());
@@ -441,14 +441,14 @@ private slots:
         const auto output=qEnvironmentVariable("LANGLERN_SCREENSHOT_DIR");
         const auto snap=[&](const QString& name){if(output.isEmpty())return;QTest::qWait(180);QVERIFY(window->grabWindow().save(QDir(output).filePath(name+".png")));};
         const auto click=[&](const char* name){
-            auto* item=window->findChild<QQuickItem*>(QString::fromLatin1(name));QVERIFY2(item,name);
+            auto* item=findDeep<QQuickItem*>(window,QString::fromLatin1(name));QVERIFY2(item,name);
             QTRY_VERIFY(item->isVisible());
             QTest::mouseClick(window,Qt::LeftButton,{},item->mapToScene(QPointF(item->width()/2,item->height()/2)).toPoint());};
-        auto* info=window->findChild<QObject*>("infoPopup");QVERIFY(info);
+        auto* info=findDeep<QObject*>(window,"infoPopup");QVERIFY(info);
         click("navAbout");QTRY_VERIFY(info->property("opened").toBool());
         QCOMPARE(info->property("page").toString(),QStringLiteral("about"));
         QCOMPARE(info->property("version").toString(),QStringLiteral("1.0.0"));
-        auto* version=window->findChild<QQuickItem*>("aboutVersion");QVERIFY(version);
+        auto* version=findItem(window->contentItem(),"aboutVersion");QVERIFY(version);
         QCOMPARE(version->property("text").toString(),QStringLiteral("版本 1.0.0"));
         snap("about");
         click("infoClose");QTRY_VERIFY(!info->property("visible").toBool());
@@ -458,7 +458,7 @@ private slots:
         shell.cycleTheme();shell.cycleTheme();snap("help-dark");
         // The help page leads to the full shortcut list.
         click("helpShortcuts");QTRY_VERIFY(!info->property("visible").toBool());
-        auto* shortcuts=window->findChild<QObject*>("helpLoader");QVERIFY(shortcuts);QTRY_VERIFY(shortcuts->property("active").toBool());
+        auto* shortcuts=findDeep<QObject*>(window,"helpLoader");QVERIFY(shortcuts);QTRY_VERIFY(shortcuts->property("active").toBool());
         QVERIFY2(warnings.isEmpty(),qPrintable(warnings.join('\n')));
         window->close();QTRY_VERIFY(shell.shutdownComplete());
     }

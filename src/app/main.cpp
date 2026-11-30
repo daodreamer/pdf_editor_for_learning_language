@@ -1,7 +1,12 @@
+#include "apphub.h"
+#include "documenttabs.h"
 #include "legacydata.h"
 #include "shellstate.h"
+#include "singleinstance.h"
 
 #include <QCommandLineParser>
+#include <QDir>
+#include <QFileInfo>
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QFont>
@@ -82,14 +87,22 @@ int main(int argc, char* argv[]) {
 #endif
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("LinguaPDF — offline PDF reader for language practice"));
-    parser.addPositionalArgument(QStringLiteral("pdf"), QStringLiteral("Local PDF to open after showing the window"));
+    parser.addPositionalArgument(QStringLiteral("pdf"), QStringLiteral("Local PDFs to open (in a running LinguaPDF unless --new-instance)"), QStringLiteral("[pdf...]"));
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addOption({QStringLiteral("startup-probe"), QStringLiteral("Measure a synthetic Qt input roundtrip after the first frame")});
     parser.addOption({QStringLiteral("quit-after-ready"), QStringLiteral("Exit after startup probe (requires --startup-probe)")});
+    parser.addOption({QStringLiteral("new-instance"), QStringLiteral("Open the PDFs in a new LinguaPDF instance instead of the running one")});
     parser.process(app);
     const bool probe = parser.isSet(QStringLiteral("startup-probe"));
     if (parser.isSet(QStringLiteral("quit-after-ready")) && !probe) return 2;
+    QStringList files;
+    for (const auto& argument : parser.positionalArguments())
+        files.append(QDir::cleanPath(QFileInfo(argument).absoluteFilePath()));
+    // PDFs opened while LinguaPDF runs become tabs of the running instance; started without PDFs
+    // (or with --new-instance) this process is an instance of its own.
+    const auto instanceName = SingleInstance::defaultName();
+    if (!probe && !parser.isSet(QStringLiteral("new-instance")) && SingleInstance::forward(instanceName, files)) return 0;
     const auto log = [&clock](const QString& event, QJsonObject fields = {}) {
         fields.insert(QStringLiteral("event"), event);
         fields.insert(QStringLiteral("main_ms"), static_cast<double>(clock.nsecsElapsed()) / 1e6);
@@ -98,14 +111,29 @@ int main(int argc, char* argv[]) {
     };
     log(QStringLiteral("application_ready"), {{QStringLiteral("qt"), QString::fromLatin1(qVersion())},
                                               {QStringLiteral("window_icon_sizes"), loadedIconSizes}});
-    ShellState shell;
+    AppHub hub;
+    ShellState& shell = *hub.createShell();
     QQmlApplicationEngine engine;
     log(QStringLiteral("engine_ready"));
-    engine.setInitialProperties({{QStringLiteral("shell"), QVariant::fromValue(&shell)},
-                                 {QStringLiteral("probeEnabled"), probe}});
-    engine.loadFromModule(QStringLiteral("Langlern.Shell"), QStringLiteral("Main"));
-    if (engine.rootObjects().isEmpty()) return 1;
-    auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+    const auto loadWindow = [&engine, &hub](ShellState* tab, bool probeEnabled) -> QQuickWindow* {
+        engine.setInitialProperties({{QStringLiteral("shell"), QVariant::fromValue(tab)},
+                                     {QStringLiteral("hub"), QVariant::fromValue(&hub)},
+                                     {QStringLiteral("probeEnabled"), probeEnabled}});
+        const auto before = engine.rootObjects().size();
+        engine.loadFromModule(QStringLiteral("Langlern.Shell"), QStringLiteral("Main"));
+        if (engine.rootObjects().size() <= before) return nullptr;
+        return qobject_cast<QQuickWindow*>(engine.rootObjects().last());
+    };
+    // Later windows: a tab dragged out (placed under the pointer) or ⌘N / Ctrl+N.
+    hub.setWindowFactory([loadWindow](ShellState* tab, std::optional<QPointF> position) -> QQuickWindow* {
+        auto* created = loadWindow(tab, false);
+        if (!created) return nullptr;
+        if (position) created->setPosition((*position - QPointF(120, 18)).toPoint());
+        created->show();
+        created->requestActivate();
+        return created;
+    });
+    auto* window = loadWindow(&shell, probe);
     if (!window) return 1;
     log(QStringLiteral("qml_ready"));
     bool firstFrame = true;
@@ -153,15 +181,22 @@ int main(int argc, char* argv[]) {
     }
     log(QStringLiteral("window_show_requested"));
     window->show();
-    if (!parser.positionalArguments().isEmpty()) {
-        const auto path = parser.positionalArguments().first();
-        QTimer::singleShot(0, &shell, [&shell, path] { shell.selectFile(QUrl::fromLocalFile(path)); });
-    }
+    if (!files.isEmpty()) QTimer::singleShot(0, &hub, [&hub, files] { hub.openFiles(files); });
     // Finder "Open With" / dragging a PDF onto the Dock icon arrives as QFileOpenEvent on macOS.
-    FileOpenFilter fileOpen([&shell](const QString& path) {
-        QTimer::singleShot(0, &shell, [&shell, path] { shell.selectFile(QUrl::fromLocalFile(path)); });
+    FileOpenFilter fileOpen([&hub](const QString& path) {
+        QTimer::singleShot(0, &hub, [&hub, path] { hub.openFiles({path}); });
     });
     app.installEventFilter(&fileOpen);
+    // PDFs another LinguaPDF process was asked to open. The receiving instance is the first one
+    // started; when it quits, the next instance the user activates takes over.
+    SingleInstance instance(instanceName);
+    QObject::connect(&instance, &SingleInstance::filesReceived, &hub, [&hub](const QStringList& received) { hub.openFiles(received); });
+    if (!probe) {
+        QTimer::singleShot(0, &instance, [&instance] { instance.listen(); });
+        QObject::connect(&app, &QGuiApplication::applicationStateChanged, &instance, [&instance](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive && !instance.listening()) instance.listen();
+        });
+    }
     log(QStringLiteral("window_show_returned"));
     return app.exec();
 }

@@ -200,9 +200,9 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(shell.annotations()->geometry(page-1).valid,20000);
         const auto id=shell.annotations()->create(page-1,.3,.3);shell.annotations()->setText(id,QStringLiteral("je suis étudiant"),16);shell.finishTextEditing();
         QTest::qWait(800); // let the page reach its target resolution
-        auto* button=window->findChild<QQuickItem*>("askAiButton");QVERIFY(button);
-        auto* ai=window->findChild<AiHandoff*>();QVERIFY(ai);
-        auto* popup=window->findChild<QObject*>("askAiPopup");QVERIFY(popup);
+        auto* button=findItem(window->contentItem(),"askAiButton");QVERIFY(button);
+        auto* ai=findDeep<AiHandoff*>(window);QVERIFY(ai);
+        auto* popup=findDeep<QObject*>(window,"askAiPopup");QVERIFY(popup);
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,itemCenter(button));
         // Drag over the middle of the reading area.
         const QPoint from(window->width()/2-220,window->height()/2-140),to(window->width()/2+220,window->height()/2+140);
@@ -211,7 +211,7 @@ private slots:
         QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,to);
         QTRY_VERIFY(popup->property("opened").toBool());
         const auto image=ai->captured();QVERIFY(!image.isNull());
-        auto* shown=window->findChild<QQuickItem*>("askAiPreview");QVERIFY(shown);
+        auto* shown=findItem(window->contentItem(),"askAiPreview");QVERIFY(shown);
         QTRY_COMPARE(shown->property("status").toInt(),1); // Image.Ready
         QVERIFY(shown->property("implicitWidth").toReal()>100);
         const auto previewFile=QUrl(ai->preview()).toLocalFile();
@@ -220,15 +220,15 @@ private slots:
         // A real page, not an empty frame: many distinct tones.
         QSet<QRgb> tones;for(int y=0;y<image.height();y+=7)for(int x=0;x<image.width();x+=7)tones.insert(image.pixel(x,y)&0xF0F0F0);
         QVERIFY2(tones.size()>12,qPrintable(QString::number(tones.size())));
-        auto* prompt=window->findChild<QObject*>("askAiPrompt");QVERIFY(prompt);
+        auto* prompt=findDeep<QObject*>(window,"askAiPrompt");QVERIFY(prompt);
         const auto text=prompt->property("text").toString();
         QVERIFY2(text.contains(QStringLiteral("第 %1 页").arg(page)),qPrintable(text));
         QVERIFY2(text.contains(QStringLiteral("## 7. 检查答案")),qPrintable(text));
         if(path!=LANGLERN_FIXTURE("scan.pdf")) QVERIFY2(text.contains(QStringLiteral("目标语言：法语")) && text.contains(QStringLiteral("《你好法语3学生用书第二版》")),qPrintable(text));
         // A picked prompt language rewrites the prompt; it is remembered.
-        auto* workspace=window->findChild<WorkspaceState*>();QVERIFY(workspace);
+        auto* workspace=findDeep<WorkspaceState*>(window);QVERIFY(workspace);
         QCOMPARE(workspace->aiPromptLanguage(),QStringLiteral("app"));
-        auto* language=window->findChild<QObject*>("askAiLanguage");QVERIFY(language);
+        auto* language=findDeep<QObject*>(window,"askAiLanguage");QVERIFY(language);
         const auto choices=language->property("model").toList();QCOMPARE(choices.size(),11);
         int french=-1;for(int i=0;i<choices.size();++i) if(choices[i].toMap().value("choice").toString()==QLatin1String("fr")) french=i;
         QVERIFY(french>1);
@@ -241,8 +241,15 @@ private slots:
         if(!output.isEmpty()) { QVERIFY(image.save(QDir(output).filePath(QStringLiteral("ask-ai-capture.png")))); QVERIFY(window->grabWindow().save(QDir(output).filePath(QStringLiteral("ask-ai-popup.png")))); }
         // Back in the tool the user had; Escape cancels a capture without a popup.
         QMetaObject::invokeMethod(popup,"close");QTRY_VERIFY(!popup->property("visible").toBool());QVERIFY(!ai->hasCapture());
-        auto* document=window->findChild<QQuickItem*>("readerDocument");
-        if(!document) for(auto* item:window->findChildren<QQuickItem*>()) if(item->property("aiCapturing").isValid()) { document=item; break; }
+        auto* document=findItem(window->contentItem(),"readerDocument");
+        if(!document) {
+            std::function<QQuickItem*(QQuickItem*)> capturing=[&](QQuickItem* item) -> QQuickItem* {
+                if(item->property("aiCapturing").isValid()) return item;
+                for(auto* child:item->childItems()) if(auto* found=capturing(child)) return found;
+                return nullptr;
+            };
+            document=capturing(window->contentItem());
+        }
         QVERIFY(document);QCOMPARE(document->property("inputMode").toInt(),0);QVERIFY(!document->property("aiCapturing").toBool());
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,itemCenter(button));QTRY_VERIFY(document->property("aiCapturing").toBool());
         QTest::keyClick(window,Qt::Key_Escape);QTRY_VERIFY(!document->property("aiCapturing").toBool());

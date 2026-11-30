@@ -4,6 +4,8 @@
 struct ReadingConfig {
     qint64 cpuBytes = 128 * 1024 * 1024;
     qint64 gpuBytes = 64 * 1024 * 1024;
+    // CPU page cache of a tab behind another one (it keeps its visible pages beyond this).
+    static constexpr qint64 backgroundCpuBytes = 16 * 1024 * 1024;
     static constexpr int maxDimension = 8192;
     static constexpr int previewWidth = 480;
     static constexpr int metadataBatch = 32;

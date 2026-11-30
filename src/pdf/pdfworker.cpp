@@ -97,18 +97,55 @@ std::shared_ptr<TextPage> readText(FPDF_PAGE page, const std::function<bool()>& 
 }
 }
 
+namespace {
+std::mutex pdfThreadMutex;
+QThread* pdfThread = nullptr;
+int pdfThreadUsers = 0;
+// FPDF_InitLibrary is process-wide: the first Engine initializes PDFium, the last one destroys it.
+// (Engines of the app live on the PDFium thread; tests may run a worker on a thread of their own.)
+std::mutex engineMutex;
+int engineCount = 0;
+}
+QThread* PdfThread::acquire() {
+    std::lock_guard lock(pdfThreadMutex);
+    if (!pdfThread) {
+        pdfThread = new QThread;
+        pdfThread->setObjectName(QStringLiteral("PDFium"));
+        pdfThread->start();
+    }
+    ++pdfThreadUsers;
+    return pdfThread;
+}
+void PdfThread::release() {
+    QThread* stop = nullptr;
+    {
+        std::lock_guard lock(pdfThreadMutex);
+        if (pdfThreadUsers <= 0) return;
+        if (--pdfThreadUsers == 0) std::swap(stop, pdfThread);
+    }
+    if (!stop) return;
+    stop->quit();
+    stop->wait();
+    delete stop;
+}
+int PdfThread::users() {
+    std::lock_guard lock(pdfThreadMutex);
+    return pdfThreadUsers;
+}
+
 struct PdfWorker::Engine {
     QThread* owner = QThread::currentThread();
     QFile file;
     FPDF_FILEACCESS access{};
     TrackedHandle<ScopedFPDFDocument> document;
     quint64 session = 0;
-    Engine() { FPDF_InitLibrary(); }
+    Engine() { std::lock_guard lock(engineMutex); if (engineCount++ == 0) FPDF_InitLibrary(); }
     ~Engine() {
         Q_ASSERT(QThread::currentThread() == owner);
         document.reset();
         file.close();
-        FPDF_DestroyLibrary();
+        std::lock_guard lock(engineMutex);
+        if (--engineCount == 0) FPDF_DestroyLibrary();
     }
     void close() {
         Q_ASSERT(QThread::currentThread() == owner);

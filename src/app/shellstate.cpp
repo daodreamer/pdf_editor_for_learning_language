@@ -16,9 +16,13 @@ ShellState::ShellState(QObject* parent) : QObject(parent) {
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged,
             this, [this] { if (themeMode_ == 0) emit themeChanged(); });
     worker_ = new PdfWorker;
-    worker_->moveToThread(&thread_);
-    connect(&thread_, &QThread::finished, worker_, &QObject::deleteLater);
-    connect(worker_, &PdfWorker::stopped, &thread_, &QThread::quit, Qt::DirectConnection);
+    // Tabs share the process's one PDFium thread; this worker holds only this tab's document.
+    worker_->moveToThread(PdfThread::acquire());
+    connect(worker_, &PdfWorker::stopped, this, [this] {
+        if (pdfStopped_) return;
+        pdfStopped_ = true;
+        if (!ocrThread_.isRunning()) { shutdownComplete_ = true; emit shutdownChanged(); }
+    });
     connect(worker_, &PdfWorker::frameReady, this, &ShellState::acceptFrame);
     connect(worker_, &PdfWorker::nativeClosed, this, &ShellState::documentClosed);
     connect(worker_, &PdfWorker::requestStarted, this, &ShellState::renderStarted);
@@ -33,11 +37,8 @@ ShellState::ShellState(QObject* parent) : QObject(parent) {
         exportStatus_=error.isEmpty()?tr("扫描优化完成，已创建新 PDF"):error;emit storageChanged();
         if(error.isEmpty()&&!shuttingDown_)selectFile(QUrl::fromLocalFile(target));
     });
-    connect(&thread_, &QThread::finished, this, [this] {
-        if(!ocrThread_.isRunning()) {shutdownComplete_ = true;emit shutdownChanged();}
-    });
     connect(&ocrThread_,&QThread::finished,this,[this] {
-        if(shuttingDown_ && !thread_.isRunning()) {shutdownComplete_=true;emit shutdownChanged();}
+        if(shuttingDown_ && pdfStopped_ && !shutdownComplete_) {shutdownComplete_=true;emit shutdownChanged();}
     });
     scheduleTimer_.setSingleShot(true);
     scheduleTimer_.setInterval(ReadingConfig::viewportDelayMs);
@@ -71,8 +72,6 @@ ShellState::ShellState(QObject* parent) : QObject(parent) {
     });
     initializeStorage();
     initializeSearch();
-    thread_.setObjectName(QStringLiteral("PDFium"));
-    thread_.start();
 }
 
 ShellState::~ShellState() {
@@ -81,10 +80,37 @@ ShellState::~ShellState() {
     if(searchWorker_) searchWorker_->cancel(); // null once beginShutdown handed it to its thread's end
     searchThread_.quit(); searchThread_.wait();
     storageThread_.quit(); storageThread_.wait();
-    if (thread_.isRunning()) {
-        if (!shuttingDown_) worker_->shutdown();
-        thread_.wait(); // safety fallback; normal window closing is asynchronous
+    if (pdfStopped_) {
+        // Normal closing: the engine is gone, the idle worker is deleted on its own thread.
+        worker_->deleteLater();
+    } else {
+        // Safety fallback (destroyed without beginShutdown): close the document on the PDFium
+        // thread before returning, as the per-document thread used to be joined here.
+        worker_->shutdown();
+        auto* worker = worker_;
+        QMetaObject::invokeMethod(worker, [worker] { delete worker; }, Qt::BlockingQueuedConnection);
     }
+    worker_ = nullptr;
+    PdfThread::release();
+}
+
+void ShellState::setThemeMode(int mode) {
+    mode = std::clamp(mode, 0, 2);
+    if (mode == themeMode_) return;
+    themeMode_ = mode;
+    emit themeChanged();
+}
+
+void ShellState::setForeground(bool foreground) {
+    if (foreground == foreground_) return;
+    foreground_ = foreground;
+    // A background tab keeps the pages it shows (instant switching back) but gives up the rest of
+    // its page cache, and leaves the shared PDFium thread and OCR to the tab in front.
+    if (!foreground) foregroundCpuBytes_ = model_.config.cpuBytes;
+    model_.limitCpu(foreground ? foregroundCpuBytes_ : std::min(foregroundCpuBytes_, ReadingConfig::backgroundCpuBytes));
+    if (!foreground) cancelBackground();
+    else if (!inFlight_ && !scheduleTimer_.isActive()) scheduleTimer_.start();
+    emit foregroundChanged();
 }
 
 bool ShellState::dark() const {
@@ -174,7 +200,8 @@ void ShellState::request() {
     emit selectionChanged();
 }
 void ShellState::schedule() {
-    if (shuttingDown_ || path_.isEmpty() || inFlight_) return;
+    // A background tab requests no PDFium work: the tab in front has the shared thread.
+    if (shuttingDown_ || path_.isEmpty() || inFlight_ || !foreground_) return;
     int candidate = -1;
     int width = renderWidth_;
     if (!pageCount_) {
@@ -596,10 +623,7 @@ void ShellState::extendTextSelection(double x,double y) {
     textSelection_.extend(page,std::clamp((x-left)/width,0.0,1.0),std::clamp((y-model_.top(page))/model_.height(page),0.0,1.0));
 }
 
-void ShellState::cycleTheme() {
-    themeMode_ = (themeMode_ + 1) % 3;
-    emit themeChanged();
-}
+void ShellState::cycleTheme() { setThemeMode((themeMode_ + 1) % 3); }
 
 void ShellState::finishTextEditing() {
     QGuiApplication::inputMethod()->commit();
@@ -1003,7 +1027,7 @@ void ShellState::noteInteraction() {
     bookQueue_.noteInteraction(clock_.elapsed());
 }
 int ShellState::backgroundCandidate() {
-    if(!bookAllowed_ || !bookQueue_.active() || !bookError_.isEmpty() || shuttingDown_ || !storageReady_ || identity_.isEmpty()
+    if(!bookAllowed_ || !foreground_ || !bookQueue_.active() || !bookError_.isEmpty() || shuttingDown_ || !storageReady_ || identity_.isEmpty()
         || exporting_ || scanning_ || transitioning_ || backgroundPage_>=0 || ocrBusyPage_>=0 || !ocrDemand_.isEmpty()) return -1;
     const auto remaining=bookQueue_.idleRemaining(clock_.elapsed(),bookIdleMs_);
     if(remaining>0) { backgroundTimer_.start(int(remaining)+1); return -1; }

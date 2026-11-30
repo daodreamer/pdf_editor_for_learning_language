@@ -819,7 +819,7 @@ private slots:
         const auto target=area();
         auto scene=[&](QPointF p) { return viewport->mapToScene(p-QPointF(viewport->property("contentX").toDouble(),viewport->property("contentY").toDouble())).toPoint(); };
         QTest::mouseMove(window,scene(target.center()),30);
-        auto* hover=engine.rootObjects().first()->findChild<QObject*>("answerHover"); QVERIFY(hover);
+        auto* hover=findDeep<QObject*>(engine.rootObjects().first(),"answerHover"); QVERIFY(hover);
         qInfo()<<"answer_hover"<<target<<scene(target.center())<<viewport->property("contentY")<<hover->property("hovered")<<viewport->property("moving");
         auto* hint=findItem(window->contentItem(),"answerLineHint"); QVERIFY(hint); QTRY_VERIFY(hint->isVisible());
         const auto output=qEnvironmentVariable("LANGLERN_ANSWER_ARTIFACT_DIR");
@@ -1339,7 +1339,7 @@ private slots:
         // Natural focus changes must not be stolen by the page history focus target.
         const auto originalId=shell.annotations()->snapshot().first().id;
         shell.annotations()->select(originalId);
-        auto* pageNumber=window->findChild<QQuickItem*>(QStringLiteral("pageNumber")); QVERIFY(pageNumber);
+        auto* pageNumber=findDeep<QQuickItem*>(window,QStringLiteral("pageNumber")); QVERIFY(pageNumber);
         QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,pageNumber->mapToScene(QPointF(pageNumber->width()/2,pageNumber->height()/2)).toPoint());
         QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier);
         QTest::keyClick(window,Qt::Key_1);

@@ -561,7 +561,7 @@ private slots:
         shell.setOcrBookEnabled(mode == "on");
         shell.selectFile(QUrl::fromLocalFile(path));
         QQuickItem* viewport = nullptr;
-        QTRY_VERIFY_WITH_TIMEOUT((viewport = window->findChild<QQuickItem*>("pdfViewport")), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT((viewport = findItem(window->contentItem(),"pdfViewport")), 60000);
         QTRY_VERIFY_WITH_TIMEOUT(shell.storageReady() && !shell.busy(), 60000);
         QTRY_VERIFY_WITH_TIMEOUT(shell.ocrBookReady(), 60000);
         shell.setOcrBookEnabled(mode == "on"); // Main.qml applies the saved preference on load

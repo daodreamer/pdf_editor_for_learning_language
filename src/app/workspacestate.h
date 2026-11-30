@@ -115,6 +115,10 @@ public:
     Q_INVOKABLE void forget(const QUrl& file);
     Q_INVOKABLE bool bookmarked(int page) const;
     Q_INVOKABLE void toggleBookmark(int page);
+    // Bookmarks of one document (its file URL), whatever `document` is: windows and tabs share one
+    // WorkspaceState, so each reader asks for its own document.
+    Q_INVOKABLE QVariantList bookmarksFor(const QString& url) const;
+    Q_INVOKABLE void toggleBookmarkFor(const QString& url,int page);
     enum AddResult { Added = 0, Duplicate = 1, Full = 2, Invalid = 3 };
     Q_ENUM(AddResult)
     // word is the dictionary form (lemma), form the text as selected, lang the dictionary language

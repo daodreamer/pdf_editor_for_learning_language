@@ -258,7 +258,7 @@ private slots:
         QCOMPARE(engine.rootObjects().size(), 1);
         auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
         QVERIFY(window);
-        QVERIFY(!window->findChild<QQuickItem*>(QStringLiteral("pdfViewport")));
+        QVERIFY(!findDeep<QQuickItem*>(window,QStringLiteral("pdfViewport")));
         QVERIFY(showTestWindow(window));
         const auto screenshotDir = qEnvironmentVariable("LANGLERN_SCREENSHOT_DIR");
         if (!screenshotDir.isEmpty()) {
@@ -295,13 +295,13 @@ private slots:
         else
             qInfo("Tab traversal across buttons NOT checked: platform keyboard navigation limits Tab to text controls");
         QTest::keyClick(window, Qt::Key_F1);
-        auto* help = window->findChild<QObject*>(QStringLiteral("helpLoader"));
+        auto* help = findDeep<QObject*>(window,QStringLiteral("helpLoader"));
         QVERIFY(help);
         QTRY_VERIFY(help->property("active").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("active").toBool());
         QTest::keyClick(window, Qt::Key_O, modifier);
-        auto* chooser = window->findChild<QObject*>(QStringLiteral("fileLoader"));
+        auto* chooser = findDeep<QObject*>(window,QStringLiteral("fileLoader"));
         QVERIFY(chooser);
         QTRY_VERIFY(chooser->property("active").toBool());
         auto* dialog = chooser->property("item").value<QObject*>();
@@ -371,17 +371,17 @@ private slots:
             restoredBlue |= c.blue() > 240 && c.red() < 15 && c.green() < 15;
         }
         QVERIFY(restoredRed && restoredBlue);
-        auto* viewport=window->findChild<QQuickItem*>(QStringLiteral("pdfViewport"));
+        auto* viewport=findDeep<QQuickItem*>(window,QStringLiteral("pdfViewport"));
         QVERIFY(viewport);
         QVERIFY(viewport->height() > 150);
-        auto* tools=window->findChild<QQuickItem*>(QStringLiteral("editingTools"));
+        auto* tools=findDeep<QQuickItem*>(window,QStringLiteral("editingTools"));
         QVERIFY(tools);
         for (auto* control : tools->childItems()) {
             if (!control->isVisible()) continue;
             QVERIFY(control->x() >= 0);
             QVERIFY(control->x()+control->width() <= tools->width()+1);
         }
-        auto* navigation=window->findChild<QQuickItem*>(QStringLiteral("navigationTools"));
+        auto* navigation=findDeep<QQuickItem*>(window,QStringLiteral("navigationTools"));
         QVERIFY(navigation);
         for (auto* control : navigation->childItems()) {
             if (!control->isVisible()) continue;

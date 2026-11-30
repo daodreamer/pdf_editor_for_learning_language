@@ -288,5 +288,8 @@
   "练习进度自动保存在本机。需要分享或打印时，用“导出新 PDF”生成一份新文件。": "Progress is saved automatically on this computer. To share or print, use “Export new PDF” to create a new file.",
   "按 ⌘? 随时查看全部快捷键。": "Press ⌘? at any time to see all shortcuts.",
   "按 F1 随时查看全部快捷键。": "Press F1 at any time to see all shortcuts.",
-  "全部快捷键": "All Shortcuts"
+  "全部快捷键": "All Shortcuts",
+  "书架": "Library",
+  "关闭标签页": "Close tab",
+  "新建标签页": "New tab"
 }

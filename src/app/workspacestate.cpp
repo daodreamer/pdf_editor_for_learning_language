@@ -246,12 +246,14 @@ void WorkspaceState::forget(const QUrl& file) {
     for(int i=0;i<books_.size();++i) if(books_[i].toMap().value("url").toString()==file.toString()) {books_.removeAt(i);emit changed();scheduleSave();return;}
 }
 QVariantList WorkspaceState::bookmarks() const { return bookmarks_.value(document_).toList(); }
+QVariantList WorkspaceState::bookmarksFor(const QString& url) const { return url.isEmpty()?bookmarks():bookmarks_.value(url).toList(); }
 bool WorkspaceState::bookmarked(int page) const { return bookmarks().contains(page); }
-void WorkspaceState::toggleBookmark(int page) {
-    if(document_.isEmpty() || page<1)return;
-    auto list=bookmarks();if(list.contains(page))list.removeAll(page);else list.append(page);
+void WorkspaceState::toggleBookmark(int page) { toggleBookmarkFor(document_,page); }
+void WorkspaceState::toggleBookmarkFor(const QString& url,int page) {
+    if(url.isEmpty() || page<1)return;
+    auto list=bookmarks_.value(url).toList();if(list.contains(page))list.removeAll(page);else list.append(page);
     std::sort(list.begin(),list.end(),[](const QVariant& a,const QVariant& b){return a.toInt()<b.toInt();});
-    bookmarks_[document_]=list;emit changed();scheduleSave();
+    bookmarks_[url]=list;emit changed();scheduleSave();
 }
 QDateTime WorkspaceState::now() const { return clock_?clock_():QDateTime::currentDateTime(); }
 void WorkspaceState::setClockForTesting(std::function<QDateTime()> clock) { clock_=std::move(clock); emit reviewChanged(); scheduleReviewTimer(); }

@@ -18,7 +18,7 @@ LinguaPDF 只把它用于本机朗读教材文字，生成的语音是机器合�
 
 | 组件 / Component | 用途 / Use | 许可 / License | 许可文本 / Text in `licenses/` |
 | --- | --- | --- | --- |
-| Qt 6.8.3（Core、Gui、Qml、Quick、Controls、Dialogs、Shapes、Sql 等） | 界面与运行时 / UI runtime | LGPL-3.0-only（动态链接 / dynamically linked） | `qt/`, `Qt-ThirdParty-Notices.txt`, `*.spdx.json` |
+| Qt 6.8.3（Core、Gui、Qml、Quick、Controls、Dialogs、Shapes、Sql、Network 等） | 界面与运行时 / UI runtime | LGPL-3.0-only（动态链接 / dynamically linked） | `qt/`, `Qt-ThirdParty-Notices.txt`, `*.spdx.json` |
 | PDFium 157.0.8100.0 及其内含库 | PDF 渲染、文字、导出 / PDF engine | BSD-3-Clause、Apache-2.0 及各内含库许可 | `pdfium/` |
 | Tesseract 5.5.1、Leptonica 1.85.0、libpng 1.6.58、zlib 1.3.2 | 离线 OCR（静态链接） | Apache-2.0、BSD-2-Clause、libpng、zlib | `ocr/` |
 | tessdata_fast（fra、eng、chi_sim） | OCR 模型 | Apache-2.0 | `ocr/tessdata_fast-LICENSE.txt` |

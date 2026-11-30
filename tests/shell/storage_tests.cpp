@@ -215,7 +215,7 @@ private slots:
             const auto main=root.filePath(QString::fromLatin1(StorageWorker::digest(moved))+".json"); QVERIFY(QDir().mkdir(main+".bak"));
             shell.annotations()->select(expected.first().id); shell.annotations()->setText(expected.first().id,"new unsaved",48);
             shell.beginShutdown(); QTRY_VERIFY(shell.storageStatus().contains(QStringLiteral("失败"))); QVERIFY(!shell.shutdownComplete()); QCOMPARE(shell.annotations()->snapshot().first().text,QStringLiteral("new unsaved"));
-            auto* saveLabel=window->findChild<QQuickItem*>("storageStatusLabel"); QVERIFY(saveLabel);
+            auto* saveLabel=findItem(window->contentItem(),"storageStatusLabel"); QVERIFY(saveLabel);
             QVERIFY(saveLabel->isVisible());
             QCOMPARE(saveLabel->property("text").toString(),shell.storageStatus());
             QVERIFY(QDir().rmdir(main+".bak")); shell.beginShutdown(); QTRY_VERIFY(shell.shutdownComplete());

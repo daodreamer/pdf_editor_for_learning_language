@@ -40,8 +40,8 @@ private slots:
         shell.selectFile(QUrl::fromLocalFile(fixture));
         auto* s=shell.textSelection();
         QTRY_VERIFY(s->snapshot(0));
-        auto* mouse=window->findChild<QQuickItem*>(QStringLiteral("textSelectionMouse")); QVERIFY(mouse);
-        auto* viewport=window->findChild<QQuickItem*>(QStringLiteral("pdfViewport")); QVERIFY(viewport);
+        auto* mouse=findDeep<QQuickItem*>(window,QStringLiteral("textSelectionMouse")); QVERIFY(mouse);
+        auto* viewport=findDeep<QQuickItem*>(window,QStringLiteral("pdfViewport")); QVERIFY(viewport);
         QTRY_VERIFY(!shell.busy());
         QTest::qWait(250);
         QTest::keyClick(window,Qt::Key_S,Qt::ControlModifier|Qt::ShiftModifier);
@@ -82,9 +82,9 @@ private slots:
             bool inside=false;
             for(const auto& r:expected) inside|=r.contains(QPointF(x,y));
             // The floating status capsule overlays the viewport and reports the selection in text.
-            if(auto* status=window->findChild<QQuickItem*>("readerStatusIsland"))
+            if(auto* status=findItem(window->contentItem(),"readerStatusIsland"))
                 inside|=QRectF(status->mapToScene(QPointF(-4,-4))*dpr,QSizeF((status->width()+8)*dpr,(status->height()+8)*dpr)).contains(QPointF(x,y));
-            if(auto* actions=window->findChild<QObject*>("pageSelectionActions")) {
+            if(auto* actions=findDeep<QObject*>(window,"pageSelectionActions")) {
                 if(auto* item=actions->property("contentItem").value<QQuickItem*>())
                     inside|=QRectF(item->mapToScene(QPointF(-8,-8))*dpr,QSizeF((item->width()+16)*dpr,(item->height()+16)*dpr)).contains(QPointF(x,y));
             }

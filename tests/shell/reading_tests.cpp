@@ -415,7 +415,7 @@ private slots:
             if (firstSharp>=0 && firstSharpSubmitted<0) firstSharpSubmitted=clock.nsecsElapsed()/1e6;
         },Qt::QueuedConnection);
         s.selectFile(QUrl::fromLocalFile(path));
-        QTRY_VERIFY_WITH_TIMEOUT((viewport=window->findChild<QQuickItem*>("pdfViewport")),60000);
+        QTRY_VERIFY_WITH_TIMEOUT((viewport=findItem(window->contentItem(),"pdfViewport")),60000);
         s.updateViewport(viewport->property("contentY").toDouble(),viewport->height(),viewport->width(),window->devicePixelRatio());
         if (visibleReady() && firstSharp<0) firstSharp=clock.nsecsElapsed()/1e6;
         QTRY_VERIFY_WITH_TIMEOUT(!s.busy(),60000);

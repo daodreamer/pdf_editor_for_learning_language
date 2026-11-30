@@ -1,5 +1,40 @@
 # 系统架构设计
 
+## 标签页与多窗口增量契约（2026-11-30）
+
+范围：一个窗口内以标签页同时打开多个 PDF；标签页可在窗口间移动（拖出标签栏成为新窗口，拖到另一个窗口并入其标签栏）；允许多开进程；在已运行时从系统打开 PDF 交给正在运行的实例。不改变存储格式、坐标或渲染路径。
+
+**模块与所有权**
+
+| 模块 | 线程 | 职责 |
+| --- | --- | --- |
+| `AppHub`（进程唯一） | UI | 拥有每个标签页的 `ShellState`（父对象）和唯一的 `WorkspaceState`；登记窗口及其标签模型、按最近使用排序；决定 PDF 打开到哪个标签页；关闭标签页、窗口关闭后删除其状态；标签页在窗口间移动；全应用一致的主题 |
+| `DocumentTabs`（每窗口） | UI | `QAbstractListModel`，元素为 `ShellState*`（不拥有，`QPointer`）；当前标签页；同步 `ShellState::foreground` |
+| `ShellState`（每标签页） | UI | 原单文档会话：文档、页面缓存、标注、存储、搜索、OCR。新增 `foreground` 与可写 `themeMode` |
+| `PdfThread`（进程唯一） | UI 管理 | 全进程唯一的 PDFium 线程；首个使用者启动，最后一个释放者停止并 join |
+| `SingleInstance` | UI | 本地套接字（每用户、每数据目录一个名称）转交待打开的 PDF |
+| `Main.qml`（每窗口） | UI | 标签栏 `TabStrip`；每个标签页一个 `WorkspaceFrame`（`Repeater` 委托，后台标签页隐藏但保留） |
+
+**PDFium 线程**：每个标签页仍有自己的 `PdfWorker`（自己的文档句柄、请求槽和取消版本），但所有 worker 都 `moveToThread` 到同一个 `PdfThread`。该线程的事件循环逐个执行各 worker 的排队调用，因此 PDFium 调用在全进程内串行，符合 AGENTS.md §6 的“一个 PDFium 专用工作线程”。依据：所用 PDFium 头文件 `fpdfview.h` 写明 “None of the PDFium APIs are thread-safe. They expect to be called from a single thread.”。`FPDF_InitLibrary`/`FPDF_DestroyLibrary` 由首个/最后一个 `Engine` 调用（引用计数）。`nativeHandles` 统计是进程级的：关闭一个标签页后它反映的是其余文档的句柄数，全部关闭后为 0。
+
+**关闭与生命周期**：关闭标签页 = 从模型移除 → `beginShutdown()`（先保存练习，再在 PDFium 线程关闭文档）→ worker 发出 `stopped` 后 `shutdownComplete` → `AppHub` `deleteLater` 该 `ShellState`；其析构对已停止的 worker 只做 `deleteLater`（在 PDFium 线程删除），不阻塞 UI。未经 `beginShutdown` 被析构（测试或异常路径）时，析构函数在 PDFium 线程上阻塞地关闭文档并删除 worker，等价于原来 join 专用线程。最后一个 `PdfThread::release()` 停止并 join 线程；排队的 deferred delete 在线程结束时执行。关闭窗口 = 关闭其全部标签页，全部完成后窗口才真正关闭，之后 `AppHub` 删除窗口再删除状态。窗口的最后一个标签页按 ⌘W 只关闭文档、回到书架（与原行为一致）。
+
+**后台标签页**：`DocumentTabs` 只让当前标签页 `foreground=true`。后台标签页：`schedule()` 不再提交 PDFium 请求（共享线程只为前台服务），整书后台 OCR 暂停并让出在途页，CPU 页面缓存降到 `ReadingConfig::backgroundCpuBytes`（16 MB）但不淘汰屏幕上的页（`ReadingModel::limitCpu`，可低于 GPU 预算的 2 倍，因为后台不再渲染）。切回时恢复原预算并重新调度，页面立即可见，再补清晰度。其 QML 页面 `visible:false`，快捷键因已有的 `visible`/焦点条件全部失效（`Ctrl+,` 也已加上 `frame.visible`）。
+
+**打开路由**（`AppHub::openUrl`）：同一文件（绝对路径或规范路径相同）只在一个标签页打开——已打开则切到那个标签页并带到前台（练习数据由该标签页持有锁）；否则用指定窗口（无指定时用最近使用的窗口）的当前空标签页；否则在当前标签页右侧新建标签页。书架、生词本来源、拖入文件、⌘O、Finder/资源管理器“打开方式”、命令行、第二个进程转交都走这一路由。续读页码由每个标签页的 `WorkspaceFrame.load(url, page)` 处理。
+
+**多窗口与拖拽**：标签栏只在窗口有两个及以上标签页时显示（与 macOS 预览/访达一致）。拖动标签页在栏内重排；拖离标签栏超过 48 px 或拖出窗口后松开，调用 `AppHub::dropTab`：松开点在另一个 LinguaPDF 窗口上（不在源窗口内）→ 并入该窗口标签栏，源窗口若已空则关闭；否则新建窗口（与源窗口同尺寸，左上角在指针附近）。窗口唯一的标签页不能拆出。移动只是把同一个 `ShellState` 交给另一窗口：文档不重新打开、会话号不变、标注与撤销历史不变；新窗口的 `DocumentView` 以 `shell.scrollOffset` 作为初始位置。⌘N / Ctrl+N 新建空窗口（相对当前窗口错开 32 px）。
+
+**共享工作区**：所有窗口共用 `AppHub` 的一个 `WorkspaceState`，避免同进程多个副本各自整文件写回书架而互相覆盖。`document`（新单词来源）在切换标签页、窗口激活和文档载入时设为前台文档；书签改用按文档的 `bookmarksFor(url)` / `toggleBookmarkFor(url, page)`，不依赖 `document`。文字样式、勾选框样式和后台 OCR 开关仍保存在工作区，任一标签页修改后经 `preferencesChanged` 同步到同进程其他标签页。没有 `hub` 时（GUI 测试）`Main.qml` 自建 `WorkspaceState`，行为与以前单文档窗口相同。
+
+**系统输入法**：每个窗口一个 `InputSourceSwitcher`。有两个及以上窗口时只有活动窗口视为“文档已打开”，非活动窗口恢复原输入法，避免两个窗口争夺输入法。
+
+**多开与单实例**：不带 PDF 启动（或 `--new-instance`）的进程总是独立实例（“双开”）。带 PDF 启动时，先连接 `SingleInstance::defaultName()`（`LinguaPDF-` + 数据目录 SHA-256 前 16 位，`LANGLERN_WORKSPACE_DIR` 隔离测试）；接收方解析 `{"open":[绝对路径…]}`、回复 `ok` 后经 `AppHub::openFiles` 打开，发送方退出；无人接收或 1.5 s 内未确认时自行打开。接收方是第一个启动的实例；它退出后，下一个被激活的实例接管（激活时重试 `listen()`）。`listen()` 先探测是否已有存活接收方（Windows 允许多个进程监听同名管道），Unix 上清除崩溃残留的套接字文件。Windows 发送方调用 `AllowSetForegroundWindow(ASFW_ANY)` 让接收方能把窗口带到前台。macOS 上 Finder 打开文件由系统以 `QFileOpenEvent` 交给运行中的应用，同样走 `AppHub::openFiles`。依赖：Qt Network（qtbase 的一部分，与已用 Qt 模块同一许可证与部署方式）。
+
+**已知限制**：同时运行的两个**进程**各自持有一份 `WorkspaceState`，仍可能互相覆盖书架/生词本文件（多开进程此前即存在；同一进程内的多窗口已避免）。同一文件在两个进程中打开时，后打开者的练习数据为只读（已有存储锁行为）。拖出到新窗口的位置以 Qt 报告的全局坐标为准，未在多显示器混合 DPI 上验证。
+
+**测试**：`langlern_tests tabs`（共享 PDFium 线程与关闭、标签模型、后台预算、打开路由、窗口间移动、鼠标拖动重排、关闭窗口、主题同步、单实例转交与消息校验、固定真实教材两标签页）。
+
 ## 全文搜索增量契约（2026-11-28）
 
 范围：搜索 PDF 原生文字层和全书后台识别已保存的整页 OCR（`OcrBookReader`，见 OCR_SELECTION.md）。不重做 OCR 队列；未识别的扫描页不在结果中，搜索框显示被跳过的页数。框选区域识别的结果不进入书目存储，因此不参与搜索。

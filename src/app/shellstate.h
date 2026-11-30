@@ -27,7 +27,10 @@ class ShellState : public QObject {
     Q_PROPERTY(QUrl selectedUrl READ selectedUrl NOTIFY selectionChanged)
     Q_PROPERTY(quint64 sessionId READ sessionId NOTIFY selectionChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY selectionChanged)
-    Q_PROPERTY(int themeMode READ themeMode NOTIFY themeChanged)
+    Q_PROPERTY(int themeMode READ themeMode WRITE setThemeMode NOTIFY themeChanged)
+    // The tab in front of its window. Background tabs keep only their visible pages cached and run
+    // no background OCR (docs/ARCHITECTURE.md "标签页与多窗口").
+    Q_PROPERTY(bool foreground READ foreground WRITE setForeground NOTIFY foregroundChanged)
     Q_PROPERTY(bool dark READ dark NOTIFY themeChanged)
     Q_PROPERTY(int pageCount READ pageCount NOTIFY selectionChanged)
     Q_PROPERTY(int currentPage READ currentPage NOTIFY selectionChanged)
@@ -111,6 +114,9 @@ public:
     Q_INVOKABLE bool hasCachedPage(int page) const { return !model_.image(page).isNull(); }
     QString statusText() const { return statusText_; }
     int themeMode() const { return themeMode_; }
+    void setThemeMode(int mode);
+    bool foreground() const { return foreground_; }
+    void setForeground(bool foreground);
     bool dark() const;
     int pageCount() const { return pageCount_; }
     int currentPage() const { return page_ + 1; }
@@ -199,6 +205,7 @@ signals:
     void startupAcknowledged();
     void selectionChanged();
     void themeChanged();
+    void foregroundChanged();
     void imageChanged();
     void shutdownChanged();
     void layoutChanged();
@@ -288,8 +295,10 @@ private:
     QString selectedName_;
     QString statusText_;
     int themeMode_ = 0; // system, light, dark
-    QThread thread_;
-    PdfWorker* worker_ = nullptr; // deleted by QThread::finished
+    PdfWorker* worker_ = nullptr; // lives on the shared PDFium thread; deleted there (see ~ShellState)
+    bool pdfStopped_ = false;
+    bool foreground_ = true;
+    qint64 foregroundCpuBytes_ = ReadingConfig{}.cpuBytes;
     QString path_;
     QString errorCode_;
     quint64 session_ = 0;

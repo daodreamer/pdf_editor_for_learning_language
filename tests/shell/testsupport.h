@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <functional>
 #include <map>
+#include <type_traits>
 
 // All GUI suites live in one executable (langlern_tests); each suite registers a
 // factory under a short name and main.cpp runs the suite named on the command line.
@@ -115,6 +116,20 @@ inline bool showTestWindow(QWindow* window) {
 inline QQuickItem* findItem(QQuickItem* item,const QString& name) {
     if(item->objectName()==name) return item;
     for(auto* child:item->childItems()) if(auto* found=findItem(child,name)) return found;
+    return nullptr;
+}
+// QObject::findChild that also reaches objects inside items created by a Repeater (the window's
+// tab pages are not QObject children of the window). An empty name matches any object of type T.
+template<class T> T findDeepIn(QQuickItem* item,const QString& name) {
+    using Object=std::remove_pointer_t<T>;
+    if(auto* self=qobject_cast<Object*>(item); self && (name.isEmpty() || item->objectName()==name)) return self;
+    if(auto* found=item->findChild<T>(name)) return found;
+    for(auto* child:item->childItems()) if(auto* found=findDeepIn<T>(child,name)) return found;
+    return nullptr;
+}
+template<class T> T findDeep(QObject* root,const QString& name=QString()) {
+    if(auto* found=root->findChild<T>(name)) return found;
+    if(auto* window=qobject_cast<QQuickWindow*>(root)) return findDeepIn<T>(window->contentItem(),name);
     return nullptr;
 }
 inline QPoint itemCenter(QQuickItem* item) { return item->mapToScene(QPointF(item->width()/2,item->height()/2)).toPoint(); }

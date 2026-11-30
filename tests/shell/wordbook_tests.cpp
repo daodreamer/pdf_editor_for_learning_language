@@ -288,8 +288,8 @@ private slots:
             engine.setInitialProperties({{"shell",QVariant::fromValue(&shell)}});engine.loadFromModule("Langlern.Shell","Main");
             auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));QVERIFY(window);
             window->resize(1280,860);QVERIFY(showTestWindow(window));
-            auto* workspace=window->findChild<WorkspaceState*>();QVERIFY(workspace);
-            auto* service=window->findChild<OfflineServices*>();QVERIFY(service);service->setLookupLanguage("fr");
+            auto* workspace=findDeep<WorkspaceState*>(window);QVERIFY(workspace);
+            auto* service=findDeep<OfflineServices*>(window);QVERIFY(service);service->setLookupLanguage("fr");
             shell.selectFile(QUrl::fromLocalFile(path));QTRY_VERIFY_WITH_TIMEOUT(shell.storageReady(),30000);QTRY_VERIFY_WITH_TIMEOUT(shell.pageCount()>34,30000);
             shell.goToPage(34);QTRY_VERIFY_WITH_TIMEOUT(!shell.busy(),30000);
             shell.recognizeCurrentPage();
@@ -314,7 +314,7 @@ private slots:
             QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,point,1);QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,point,1);
             QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,point);
             QTRY_COMPARE(shell.textSelection()->text(),QStringLiteral("rentrera"));
-            auto* card=window->findChild<QObject*>("lookupCard");QVERIFY(card);
+            auto* card=findDeep<QObject*>(window,"lookupCard");QVERIFY(card);
             if(!card->property("visible").toBool()) {
                 auto* icon=findItem(window->contentItem(),"lookupPageSelection");QVERIFY(icon);QTRY_VERIFY(icon->isVisible());
                 QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,itemCenter(icon));
@@ -368,7 +368,7 @@ private slots:
         engine.setInitialProperties({{"shell",QVariant::fromValue(&shell)}});engine.loadFromModule("Langlern.Shell","Main");
         auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));QVERIFY(window);
         window->resize(1280,860);QVERIFY(showTestWindow(window));
-        auto* workspace=window->findChild<WorkspaceState*>();QVERIFY(workspace);
+        auto* workspace=findDeep<WorkspaceState*>(window);QVERIFY(workspace);
         shell.selectFile(QUrl::fromLocalFile(fixture));QTRY_VERIFY(shell.storageReady());QTRY_VERIFY(!shell.busy());
         shell.setDoublePage(true);QTRY_VERIFY(!shell.busy());QTest::qWait(200);
         auto* viewport=findItem(window->contentItem(),"pdfViewport");QVERIFY(viewport);
@@ -383,7 +383,7 @@ private slots:
         QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,point);
         QTRY_VERIFY(shell.textSelection()->ready());
         QCOMPARE(shell.textSelection()->anchorPage(),1);
-        auto* card=window->findChild<QObject*>("lookupCard");QVERIFY(card);
+        auto* card=findDeep<QObject*>(window,"lookupCard");QVERIFY(card);
         if(!card->property("visible").toBool()) {
             auto* icon=findItem(window->contentItem(),"lookupPageSelection");QVERIFY(icon);QTRY_VERIFY(icon->isVisible());
             QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,itemCenter(icon));

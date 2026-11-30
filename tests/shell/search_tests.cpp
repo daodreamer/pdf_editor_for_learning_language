@@ -585,7 +585,7 @@ private slots:
         QVERIFY(showTestWindow(window));
         shell.selectFile(QUrl::fromLocalFile(path));
         QQuickItem* viewport = nullptr;
-        QTRY_VERIFY_WITH_TIMEOUT((viewport = window->findChild<QQuickItem*>("pdfViewport")), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT((viewport = findItem(window->contentItem(),"pdfViewport")), 60000);
         QTRY_VERIFY_WITH_TIMEOUT(shell.storageReady() && !shell.busy() && shell.ocrBookReady(), 60000);
         shell.setOcrBookEnabled(false); // no background OCR competing with the measurement
         shell.goToPage(34);

@@ -176,7 +176,9 @@ ColumnLayout {
         onWidthChanged: viewportTimer.restart()
         onHeightChanged: viewportTimer.restart()
         onVisibleChanged: if (visible) viewportTimer.restart()
-        Component.onCompleted: Qt.callLater(viewport.report)
+        // A view made for a document already open (a tab moved to another window) starts where
+        // the document was, not at the top.
+        Component.onCompleted: { viewport.contentY = view.shell.scrollOffset; Qt.callLater(viewport.report) }
         Connections {
             target: view.shell
             function onLayoutChanged(): void {

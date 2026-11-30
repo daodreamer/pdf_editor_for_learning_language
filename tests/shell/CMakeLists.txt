@@ -15,7 +15,8 @@ qt_add_executable(langlern_tests
     ai_tests.cpp
     practice_tests.cpp
     wordbook_tests.cpp
-    search_tests.cpp)
+    search_tests.cpp
+    tabs_tests.cpp)
 set_target_properties(langlern_tests PROPERTIES WIN32_EXECUTABLE FALSE)
 # pdfium: export layout headers used by the annotation suite.
 target_link_libraries(langlern_tests PRIVATE shell_ui shell_uiplugin Qt6::Test Qt6::QuickControls2 pdfium)
@@ -47,7 +48,8 @@ set(langlern_suites
     ask_ai ai 120
     practice_rounds practice 300
     word_book wordbook 180
-    text_search search 180)
+    text_search search 180
+    tabs_windows tabs 180)
 list(LENGTH langlern_suites count)
 math(EXPR last "${count} - 1")
 foreach(index RANGE 0 ${last} 3)

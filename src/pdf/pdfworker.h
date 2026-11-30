@@ -65,6 +65,18 @@ struct PdfTextJob {
     QList<int> pages; // in the order wanted (nearest the reader first)
 };
 
+class QThread;
+// The one PDFium thread of the process (AGENTS.md §6). Every open document (one PdfWorker per tab)
+// is moved onto it, so its event loop runs all PDFium calls of all tabs one at a time; nothing
+// calls PDFium concurrently. UI thread only. The first acquire starts the thread; the last release
+// stops and joins it (deferred deletes of workers still run then).
+class PdfThread {
+public:
+    static QThread* acquire();
+    static void release();
+    static int users(); // for tests and diagnostics
+};
+
 class PdfWorker final : public QObject {
     Q_OBJECT
 public:

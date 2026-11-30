@@ -221,6 +221,12 @@ void ReadingModel::setBudgets(qint64 cpu,qint64 gpu) {
     config.cpuBytes=std::max(qint64(64*1024),cpu);
     config.gpuBytes=std::clamp(gpu,qint64(32*1024),config.cpuBytes/2);
 }
+void ReadingModel::limitCpu(qint64 cpu) {
+    // May go below 2x the GPU budget: a background tab renders nothing new, and eviction never
+    // takes the pages on screen.
+    config.cpuBytes=std::max(qint64(64*1024),cpu);
+    evict();
+}
 int ReadingModel::nextUnknown() const {
     for(int p=0;p<count();++p) if(!known_[p]) return p;
     return -1;
