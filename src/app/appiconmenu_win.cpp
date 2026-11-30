@@ -20,9 +20,9 @@ bool installAppIconMenu(const QString& newWindowTitle, std::function<void()>) {
     do {
         ComPtr<ICustomDestinationList> list;
         if (FAILED(CoCreateInstance(CLSID_DestinationList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&list)))) break;
-        UINT slots = 0;
+        UINT minimumSlots = 0; // not "slots": Qt defines it as a keyword macro
         ComPtr<IObjectArray> removed;
-        if (FAILED(list->BeginList(&slots, IID_PPV_ARGS(&removed)))) break;
+        if (FAILED(list->BeginList(&minimumSlots, IID_PPV_ARGS(&removed)))) break;
         ComPtr<IObjectCollection> tasks;
         if (FAILED(CoCreateInstance(CLSID_EnumerableObjectCollection, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&tasks)))) break;
         ComPtr<IShellLinkW> link;
