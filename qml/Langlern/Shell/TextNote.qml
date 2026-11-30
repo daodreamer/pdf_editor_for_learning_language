@@ -4,6 +4,8 @@ import QtQuick
 Item {
     id: note
     signal editingFinished()
+    // Dictionary lookup of selected typed text; page is 1-based like DocumentView.wordRequested.
+    signal wordRequested(string text, string context, int page, point at)
     property bool marking: false
     required property ShellState shell
     required property OfflineServices services
@@ -66,9 +68,11 @@ Item {
         formatter: formatting
         services: note.services
         dark: note.shell.dark
+        sourceLanguage: note.shell.documentLanguage
         active: note.selected && !note.resizing && !note.moving && !note.marking && note.Window.window.active
         positionRevision: note.x + note.y + note.viewportX + note.viewportY + note.unitScale
         onSizeChosen: function(size) { note.shell.annotations.defaultFontSize = size }
+        onLookupRequested: function(text, context, at) { if (text.length > 0) note.wordRequested(text, context, note.notePage + 1, at) }
     }
     readonly property real unitScale: pageWidth / notePageUnits.width
     property point dragOffset: Qt.point(0, 0)

@@ -524,6 +524,7 @@ ColumnLayout {
             model: view.shell.annotations
             delegate: TextNote {
                 onEditingFinished: selectionMouse.forceActiveFocus()
+                onWordRequested: function(text, context, page, at) { view.lookupPoint = at; view.wordRequested(text, context, page) }
                 shell: view.shell
                 services: view.services
                 enabled: view.inputMode < 3 && view.shell.storageReady

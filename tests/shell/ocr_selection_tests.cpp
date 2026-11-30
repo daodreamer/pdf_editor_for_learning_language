@@ -234,6 +234,24 @@ private slots:
         if(!out.isEmpty())QVERIFY(window->grabWindow().save(out+"/editor-selection-narrow.png"));
         QTest::keyClick(window,Qt::Key_X);QTRY_COMPARE(editor->property("text").toString(),QStringLiteral("Bx" "r été 中文 answer"));
         QTest::keyClick(window,Qt::Key_Z,Qt::ControlModifier);QTRY_COMPARE(editor->property("text").toString(),phrase);
+        {
+            // Typed text offers the same lookup / DeepL actions as a PDF selection, on one row.
+            window->setWidth(1200);QTest::qWait(100);
+            editor->forceActiveFocus();QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier);
+            QTRY_COMPARE(editor->property("selectedText").toString(),phrase);QTRY_VERIFY(copy->isVisible());
+            auto* lookup=findItem(window->contentItem(),"lookupEditorSelection");auto* translate=findItem(window->contentItem(),"translateEditorSelection");QVERIFY(lookup && translate);QTRY_VERIFY(translate->isVisible());QTRY_VERIFY(lookup->isVisible());
+            QCOMPARE(lookup->y(),copy->y());QCOMPARE(lookup->y(),findItem(window->contentItem(),"formatColor5")->y());
+            if(!out.isEmpty())QVERIFY(window->grabWindow().save(out+"/editor-phrase.png"));
+            QVERIFY(QMetaObject::invokeMethod(editor,"select",Q_ARG(int,0),Q_ARG(int,7)));
+            QTRY_COMPARE(editor->property("selectedText").toString(),QStringLiteral("Bonjour"));QTRY_VERIFY(!translate->isVisible());
+            auto* card=window->findChild<QObject*>("lookupCard");QVERIFY(card);QVERIFY(!card->property("visible").toBool());
+            QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,itemCenter(lookup));
+            QTRY_VERIFY(card->property("visible").toBool());
+            QCOMPARE(service->lookupWord(),QStringLiteral("Bonjour"));
+            QCOMPARE(card->property("context").toString(),phrase);QCOMPARE(card->property("page").toInt(),1);
+            if(!out.isEmpty())QVERIFY(window->grabWindow().save(out+"/editor-lookup.png"));
+            QVERIFY(QMetaObject::invokeMethod(card,"close"));QTRY_VERIFY(!card->property("visible").toBool());
+        }
         window->setHeight(480);
         auto* settings=window->findChild<QObject*>("ocrSettingsPopup");QVERIFY(settings);QVERIFY(QMetaObject::invokeMethod(settings,"open"));
         QTRY_VERIFY(settings->property("visible").toBool());QTRY_VERIFY(settings->property("height").toDouble()<=window->height()-32);

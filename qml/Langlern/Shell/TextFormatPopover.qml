@@ -10,6 +10,8 @@ Popup {
     required property OfflineServices services
     required property bool dark
     required property bool active
+    // ISO 639-1 language for DeepL ("" lets DeepL detect it).
+    property string sourceLanguage: ""
     property real positionRevision: 0
     property int formatRevision: 0
     readonly property var current: {
@@ -48,12 +50,21 @@ Popup {
     modal: false
     closePolicy: Popup.NoAutoClose
     padding: 8
-    width: Math.min(568, parent ? parent.width - 16 : 568)
+    // One row wide enough for the buttons shown (DeepL only appears for phrases); wraps in narrow windows.
+    readonly property real naturalWidth: {
+        let total = 0, count = 0
+        for (const child of tools.children)
+            if (child.visible && child.width > 0) { total += child.width; ++count }
+        return total + Math.max(0, count - 1) * tools.spacing
+    }
+    width: Math.min(Math.ceil(naturalWidth) + leftPadding + rightPadding, parent ? parent.width - 16 : 640)
     height: tools.childrenRect.height + 16
     x: Math.max(8, Math.min((parent ? parent.width : 400) - width - 8, (selectionTop.x + selectionBottom.x) / 2 - width / 2))
     y: Math.max(8, Math.min((parent ? parent.height : 900) - height - 8,
         selectionTop.y - height - 12 >= 8 ? selectionTop.y - height - 12 : selectionBottom.y + 12))
     signal sizeChosen(real size)
+    // Same dictionary lookup as a PDF text selection; point is in Overlay.overlay coordinates.
+    signal lookupRequested(string text, string context, point at)
     function apply(property: string, value: var): void {
         if (property === "size") sizeChosen(value)
         const start = editor.selectionStart, end = editor.selectionEnd
@@ -71,6 +82,24 @@ Popup {
     contentItem: Flow {
         id: tools
         spacing: 4
+        ToolButton {
+            objectName: "lookupEditorSelection"
+            width: 54; height: 32; text: qsTr("查词"); focusPolicy: Qt.NoFocus
+            onClicked: popover.lookupRequested(popover.editor.selectedText.trim(), popover.editor.getText(0, popover.editor.length),
+                Qt.point((popover.selectionTop.x + popover.selectionBottom.x) / 2, popover.selectionBottom.y))
+            Accessible.name: qsTr("查词：文本框选中文字")
+        }
+        // Like a PDF selection: phrases and sentences go to DeepL, a single word only gets the dictionary.
+        ToolButton {
+            objectName: "translateEditorSelection"
+            width: 54; height: 32; text: qsTr("翻译"); focusPolicy: Qt.NoFocus
+            visible: popover.services.isPhrase(popover.editor.selectedText)
+            onClicked: {
+                const url = popover.services.translationUrl(popover.editor.selectedText, popover.sourceLanguage)
+                if (url.toString().length > 0) Qt.openUrlExternally(url)
+            }
+            Accessible.name: qsTr("用 DeepL 翻译文本框选中文字（在浏览器中打开）")
+        }
         ToolButton {
             objectName: "copyEditorSelection"
             width: 54; height: 32; text: qsTr("复制"); focusPolicy: Qt.NoFocus
