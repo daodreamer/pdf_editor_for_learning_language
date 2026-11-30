@@ -165,7 +165,10 @@ private slots:
         const int page = moved->currentPage();
         const auto session = moved->sessionId();
 
-        const QPointF outside = first->frameGeometry().bottomRight() + QPointF(200, 200);
+        // Released on the desktop beside the strip: a new window there. (Hosted runners have small
+        // screens, so the point stays on screen; over the tab's own window it splits off as well.)
+        const QRect screen = first->screen()->availableGeometry();
+        const QPointF outside = screen.topLeft() + QPointF(screen.width() * 0.5, screen.height() * 0.4);
         QVERIFY(app.hub.dropTab(tabs, 1, outside));
         QCOMPARE(app.hub.windowCount(), 2);
         QCOMPARE(tabs->count(), 1);
@@ -182,11 +185,14 @@ private slots:
         QVERIFY2(moved->currentPage() == page, qPrintable(QStringLiteral("page %1, expected %2 of %3").arg(moved->currentPage()).arg(page).arg(moved->pageCount())));
 
         // The only tab of a window has nothing to split off.
-        QVERIFY(!app.hub.dropTab(secondTabs, 0, outside + QPointF(300, 0)));
+        QVERIFY(!app.hub.dropTab(secondTabs, 0, outside + QPointF(50, 0)));
 
         // Dropped over the first window: it joins its tabs and the empty second window closes.
+        // The second window is moved off the first window's centre so the release point is over the
+        // first window only.
         const QPointF overFirst = first->frameGeometry().center();
         second->setPosition(first->frameGeometry().bottomRight() + QPoint(40, 40));
+        QTRY_VERIFY(!second->frameGeometry().contains(overFirst.toPoint()));
         QVERIFY(app.hub.dropTab(secondTabs, 0, overFirst));
         QCOMPARE(tabs->count(), 2);
         QCOMPARE(tabs->current(), moved);
